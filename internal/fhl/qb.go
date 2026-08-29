@@ -82,7 +82,7 @@ func (q QBQuery) urlForEndpoint(endpoint *url.URL) *url.URL {
 	values := u.Query()
 	values.Set("bid", strconv.Itoa(q.Book))
 	values.Set("chap", strconv.Itoa(q.Chapter))
-	values.Set("version", q.Version)
+	values.Set("version", resolveAPIVersion(q.Version, q.Book))
 	values.Set("strong", boolParameter(q.Strong))
 	values.Set("gb", boolParameter(q.Simplified))
 	if q.Verse != "" {
@@ -90,6 +90,20 @@ func (q QBQuery) urlForEndpoint(endpoint *url.URL) *url.URL {
 	}
 	u.RawQuery = values.Encode()
 	return &u
+}
+
+// resolveAPIVersion translates virtual version aliases to the actual FHL API
+// version codes. The "org" alias selects the original-language text for the
+// given book: BHS Hebrew for the Old Testament (books 1–39) and interlinear
+// Greek for the New Testament (books 40–66).
+func resolveAPIVersion(version string, book int) string {
+	if version == "org" {
+		if book <= 39 {
+			return "bhs"
+		}
+		return "interubs4"
+	}
+	return version
 }
 
 func boolParameter(value bool) string {
