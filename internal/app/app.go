@@ -50,7 +50,7 @@ func runVerse(ctx context.Context, args []string, stdout, stderr io.Writer, deps
 	book := fs.Int("book", 0, "Bible book ID (1-66, required)")
 	chapter := fs.Int("chapter", 0, "Chapter number (required)")
 	verse := fs.String("verse", "", "Verse expression: 1, 1-5, 1,5,6, 1-2,5,8-3 (omit for whole chapter)")
-	version := fs.String("version", "nstrunv", "FHL Bible version code")
+	version := fs.String("version", "nstrunv", "FHL Bible version code (run --help to see available codes)")
 	strong := fs.Bool("strong", false, "Include Strong's numbers")
 	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
 	format := fs.String("output", output.FormatText, "Output format: text or json")
@@ -174,4 +174,9 @@ func printVerseUsage(w io.Writer, fs *flag.FlagSet) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Flags:")
 	fs.PrintDefaults()
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Available --version codes:")
+	for _, v := range fhl.KnownVersions {
+		fmt.Fprintf(w, "  %-12s %s\n", v.Code, v.Name)
+	}
 }

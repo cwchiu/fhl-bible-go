@@ -146,12 +146,23 @@ func TestRun_VerseFetchError(t *testing.T) {
 }
 
 func TestRun_VerseHelp(t *testing.T) {
+	var stderr bytes.Buffer
 	code := Run(context.Background(),
 		[]string{"verse", "--help"},
-		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+		&bytes.Buffer{}, &stderr, Dependencies{},
 	)
 	if code != 0 {
 		t.Errorf("want exit 0 for verse --help, got %d", code)
+	}
+	help := stderr.String()
+	if !strings.Contains(help, "Available --version codes:") {
+		t.Errorf("want version codes section in help, got:\n%s", help)
+	}
+	if !strings.Contains(help, "unv") || !strings.Contains(help, "和合本") {
+		t.Errorf("want unv/和合本 in help version list, got:\n%s", help)
+	}
+	if !strings.Contains(help, "kjv") || !strings.Contains(help, "KJV") {
+		t.Errorf("want kjv/KJV in help version list, got:\n%s", help)
 	}
 }
 
