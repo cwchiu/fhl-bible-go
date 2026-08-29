@@ -94,14 +94,14 @@ func (q QBQuery) urlForEndpoint(endpoint *url.URL) *url.URL {
 
 // resolveAPIVersion translates virtual version aliases to the actual FHL API
 // version codes. The "org" alias selects the original-language text for the
-// given book: BHS Hebrew for the Old Testament (books 1–39) and interlinear
-// Greek for the New Testament (books 40–66).
+// given book: BHS Hebrew for the Old Testament (books 1–39) and UBS6 Greek
+// for the New Testament (books 40–66).
 func resolveAPIVersion(version string, book int) string {
 	if version == "org" {
 		if book <= 39 {
 			return "bhs"
 		}
-		return "interubs4"
+		return "gnt6"
 	}
 	return version
 }

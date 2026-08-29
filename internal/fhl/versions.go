@@ -29,5 +29,5 @@ var KnownVersions = []BibleVersion{
 	{"asv", "ASV"},
 	{"darby", "Darby"},
 	{"erv", "ERV"},
-	{"org", "原文 (舊約: BHS 希伯來文, 新約: 希臘文原文)"},
+	{"org", "原文 (舊約: BHS 希伯來文, 新約: UBS6 希臘文)"},
 }

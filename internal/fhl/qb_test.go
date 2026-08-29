@@ -85,8 +85,8 @@ func TestResolveAPIVersion(t *testing.T) {
 		{"org", 1, "bhs"},
 		{"org", 39, "bhs"},
 		// org alias: NT books (40-66) use interubs4
-		{"org", 40, "interubs4"},
-		{"org", 66, "interubs4"},
+		{"org", 40, "gnt6"},
+		{"org", 66, "gnt6"},
 		// non-alias versions pass through unchanged
 		{"unv", 1, "unv"},
 		{"nstrunv", 43, "nstrunv"},
@@ -120,8 +120,8 @@ func TestQBQueryURL_OrgAlias_NT(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	params, _ := url.ParseQuery(u.RawQuery)
-	if got := params.Get("version"); got != "interubs4" {
-		t.Errorf("org NT: want version=interubs4, got %q", got)
+	if got := params.Get("version"); got != "gnt6" {
+		t.Errorf("org NT: want version=gnt6, got %q", got)
 	}
 }
 
