@@ -3,11 +3,13 @@ package fhl
 import "errors"
 
 var (
-	ErrInvalidQuery       = errors.New("invalid qb query")
-	ErrUnexpectedStatus   = errors.New("unexpected HTTP status")
-	ErrInvalidContentType = errors.New("invalid response content type")
-	ErrResponseTooLarge   = errors.New("response body exceeds size limit")
-	ErrInvalidJSON        = errors.New("invalid JSON response")
-	ErrAPIStatus          = errors.New("unsuccessful FHL API status")
-	ErrInvalidResponse    = errors.New("invalid qb response")
+	ErrInvalidQuery           = errors.New("invalid qb query")
+	ErrUnexpectedStatus       = errors.New("unexpected HTTP status")
+	ErrInvalidContentType     = errors.New("invalid response content type")
+	ErrResponseTooLarge       = errors.New("response body exceeds size limit")
+	ErrInvalidJSON            = errors.New("invalid JSON response")
+	ErrAPIStatus              = errors.New("unsuccessful FHL API status")
+	ErrInvalidResponse        = errors.New("invalid qb response")
+	ErrInvalidCommentaryQuery = errors.New("invalid sc query")
+	ErrInvalidSCResponse      = errors.New("invalid sc response")
 )

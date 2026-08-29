@@ -1,0 +1,53 @@
+package output
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/cwchiu/fhl-bible-go/internal/fhl"
+)
+
+// RenderCommentary writes a validated sc.php response to writer in the requested format.
+func RenderCommentary(writer io.Writer, format string, response fhl.SCResponse) error {
+	switch format {
+	case FormatText:
+		return renderCommentaryText(writer, response)
+	case FormatJSON:
+		return renderCommentaryJSON(writer, response)
+	default:
+		return fmt.Errorf("unsupported output format %q", format)
+	}
+}
+
+func renderCommentaryText(writer io.Writer, response fhl.SCResponse) error {
+	if len(response.Records) == 0 {
+		_, err := fmt.Fprintln(writer, "No commentary found.")
+		return err
+	}
+	for i, rec := range response.Records {
+		if i > 0 {
+			if _, err := fmt.Fprintln(writer); err != nil {
+				return err
+			}
+		}
+		if _, err := fmt.Fprintf(writer, "【%s】%s\n", rec.BookName, rec.Title); err != nil {
+			return err
+		}
+		// Normalise Windows-style line endings before printing.
+		text := strings.ReplaceAll(rec.ComText, "\r\n", "\n")
+		text = strings.TrimRight(text, "\n")
+		if _, err := fmt.Fprintln(writer, text); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func renderCommentaryJSON(writer io.Writer, response fhl.SCResponse) error {
+	enc := json.NewEncoder(writer)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	return enc.Encode(response)
+}

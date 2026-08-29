@@ -222,3 +222,119 @@ func min(a, b int) int {
 	}
 	return b
 }
+
+// --- commentary tests ---
+
+type fakeCommentaryFetcher struct {
+	response fhl.SCResponse
+	err      error
+}
+
+func (f *fakeCommentaryFetcher) FetchCommentary(_ context.Context, _ fhl.SCQuery) (fhl.SCResponse, error) {
+	return f.response, f.err
+}
+
+func commentaryDeps() Dependencies {
+	return Dependencies{
+		CommentaryFetcher: &fakeCommentaryFetcher{
+			response: fhl.SCResponse{
+				Status:      "success",
+				RecordCount: 1,
+				Records: []fhl.CommentaryRec{{
+					Title:    "Commentary Note",
+					BookName: "創世記",
+					ComText:  "In the beginning God created...",
+				}},
+			},
+		},
+	}
+}
+
+func TestRun_CommentarySuccess_Text(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"commentary", "--book", "1", "--chapter", "1", "--verse", "10"},
+		&stdout, &stderr, commentaryDeps(),
+	)
+	if code != 0 {
+		t.Errorf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Commentary Note") {
+		t.Errorf("want commentary title in stdout, got: %q", stdout.String())
+	}
+}
+
+func TestRun_CommentarySuccess_JSON(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"commentary", "--book", "1", "--chapter", "1", "--output", "json"},
+		&stdout, &stderr, commentaryDeps(),
+	)
+	if code != 0 {
+		t.Errorf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if !strings.HasPrefix(strings.TrimSpace(stdout.String()), "{") {
+		t.Errorf("want JSON object in stdout, got: %q", stdout.String())
+	}
+}
+
+func TestRun_CommentaryInvalidBook(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"commentary", "--book", "0", "--chapter", "1"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+	)
+	if code != usageExitCode {
+		t.Errorf("want exit %d for invalid book, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_CommentaryInvalidChapter(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"commentary", "--book", "1", "--chapter", "0"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+	)
+	if code != usageExitCode {
+		t.Errorf("want exit %d for invalid chapter, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_CommentaryPositionalArgs(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"commentary", "--book", "1", "--chapter", "1", "extra"},
+		&bytes.Buffer{}, &bytes.Buffer{}, commentaryDeps(),
+	)
+	if code != usageExitCode {
+		t.Errorf("want exit %d for positional args, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_CommentaryBadOutputFormat(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"commentary", "--book", "1", "--chapter", "1", "--output", "xml"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+	)
+	if code != usageExitCode {
+		t.Errorf("want exit %d for bad format, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_CommentaryFetchError(t *testing.T) {
+	deps := Dependencies{CommentaryFetcher: &fakeCommentaryFetcher{err: errors.New("network error")}}
+	code := Run(context.Background(),
+		[]string{"commentary", "--book", "1", "--chapter", "1"},
+		&bytes.Buffer{}, &bytes.Buffer{}, deps,
+	)
+	if code != 1 {
+		t.Errorf("want exit 1 for fetch error, got %d", code)
+	}
+}
+
+func TestRun_CommentaryHelp(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"commentary", "--help"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+	)
+	if code != 0 {
+		t.Errorf("want exit 0 for commentary --help, got %d", code)
+	}
+}

@@ -17,8 +17,9 @@ const usageExitCode = 2
 
 // Dependencies supplies replaceable boundaries for application tests.
 type Dependencies struct {
-	Fetcher fhl.Fetcher
-	Logger  *slog.Logger
+	Fetcher           fhl.Fetcher
+	CommentaryFetcher fhl.CommentaryFetcher
+	Logger            *slog.Logger
 }
 
 // Run parses args, executes the requested command, and returns a process exit code.
@@ -35,6 +36,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return runVerse(ctx, args[1:], stdout, stderr, deps)
 	case "books":
 		return runBooks(args[1:], stdout, stderr)
+	case "commentary":
+		return runCommentary(ctx, args[1:], stdout, stderr, deps)
 	default:
 		fmt.Fprintf(stderr, "error: unknown command %q\n", args[0])
 		printRootUsage(stderr)
@@ -126,11 +129,96 @@ func printRootUsage(w io.Writer) {
   fhl-bible-go <command> [flags]
 
 Commands:
-  books    List all 66 Bible book IDs and names
-  verse    Fetch Bible verses from the FHL qb.php API
+  books        List all 66 Bible book IDs and names
+  commentary   Fetch commentary for a Bible verse from FHL sc.php
+  verse        Fetch Bible verses from the FHL qb.php API
 
 Run "fhl-bible-go <command> --help" for available flags.
 `)
+}
+
+func runCommentary(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
+	fs := flag.NewFlagSet("commentary", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: fhl-bible-go commentary [flags]")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Fetch commentary for a Bible verse from the FHL sc.php API.")
+		fmt.Fprintln(stderr, "The --book flag uses the same IDs as the books command (1-66).")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Flags:")
+		fs.PrintDefaults()
+	}
+
+	book := fs.Int("book", 0, "Bible book ID (1-66, required)")
+	chapter := fs.Int("chapter", 0, "Chapter number (required)")
+	verse := fs.Int("verse", 0, "Verse number (0 = whole chapter section, default 0)")
+	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
+	format := fs.String("output", output.FormatText, "Output format: text or json")
+	timeout := fs.Duration("timeout", 15*time.Second, "Request timeout (e.g. 10s, 1m)")
+	verbose := fs.Bool("verbose", false, "Write debug logs to stderr")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return usageExitCode
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "error: commentary does not accept positional arguments")
+		fs.Usage()
+		return usageExitCode
+	}
+	if *format != output.FormatText && *format != output.FormatJSON {
+		fmt.Fprintf(stderr, "error: unsupported output format %q\n", *format)
+		return usageExitCode
+	}
+	if *timeout <= 0 {
+		fmt.Fprintln(stderr, "error: timeout must be positive")
+		return usageExitCode
+	}
+
+	query := fhl.SCQuery{
+		Book:       *book,
+		Chapter:    *chapter,
+		Verse:      *verse,
+		Simplified: *simplified,
+	}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+
+	logger := deps.Logger
+	if logger == nil {
+		level := slog.LevelInfo
+		if *verbose {
+			level = slog.LevelDebug
+		}
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+
+	fetcher := deps.CommentaryFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewCommentaryClient(nil)
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, *timeout)
+	defer cancel()
+
+	logger.Debug("fetching FHL sc commentary",
+		"book", query.Book, "chapter", query.Chapter, "verse", query.Verse)
+
+	response, err := fetcher.FetchCommentary(reqCtx, query)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if err := output.RenderCommentary(stdout, *format, response); err != nil {
+		fmt.Fprintf(stderr, "error: render commentary: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 func runBooks(args []string, stdout, stderr io.Writer) int {
