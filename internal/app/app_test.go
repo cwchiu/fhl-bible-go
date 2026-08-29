@@ -1,0 +1,156 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/cwchiu/fhl-bible-go/internal/fhl"
+)
+
+type fakeFetcher struct {
+	response fhl.QBResponse
+	err      error
+}
+
+func (f *fakeFetcher) Fetch(_ context.Context, _ fhl.QBQuery) (fhl.QBResponse, error) {
+	return f.response, f.err
+}
+
+func successDeps() Dependencies {
+	return Dependencies{
+		Fetcher: &fakeFetcher{
+			response: fhl.QBResponse{
+				Status:      "success",
+				RecordCount: 1,
+				Version:     "nstrunv",
+				Records: []fhl.Verse{{
+					Book: 1, English: "Gen", Chinese: "\u5275",
+					Chapter: 1, Verse: 1, BibleText: "\u8d77\u521d\uff0c\u795e\u5275\u9020\u5929\u5730\u3002",
+				}},
+			},
+		},
+	}
+}
+
+func TestRun_NoArgs(t *testing.T) {
+	code := Run(context.Background(), nil, &bytes.Buffer{}, &bytes.Buffer{}, Dependencies{})
+	if code != usageExitCode {
+		t.Errorf("want exit %d for no args, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_Help(t *testing.T) {
+	var stdout bytes.Buffer
+	code := Run(context.Background(), []string{"help"}, &stdout, &bytes.Buffer{}, Dependencies{})
+	if code != 0 {
+		t.Errorf("want exit 0 for help, got %d", code)
+	}
+	if !strings.Contains(stdout.String(), "verse") {
+		t.Errorf("want usage mentioning verse, got: %q", stdout.String())
+	}
+}
+
+func TestRun_UnknownCommand(t *testing.T) {
+	code := Run(context.Background(), []string{"unknown"}, &bytes.Buffer{}, &bytes.Buffer{}, Dependencies{})
+	if code != usageExitCode {
+		t.Errorf("want exit %d for unknown command, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_VerseSuccess_Text(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"verse", "--book", "1", "--chapter", "1", "--verse", "1"},
+		&stdout, &stderr, successDeps(),
+	)
+	if code != 0 {
+		t.Errorf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "起初") {
+		t.Errorf("want verse text in stdout, got: %q", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("want empty stderr for text mode, got: %q", stderr.String())
+	}
+}
+
+func TestRun_VerseSuccess_JSON(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"verse", "--book", "1", "--chapter", "1", "--output", "json"},
+		&stdout, &stderr, successDeps(),
+	)
+	if code != 0 {
+		t.Errorf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("want empty stderr for json mode, got: %q", stderr.String())
+	}
+	if !strings.HasPrefix(strings.TrimSpace(stdout.String()), "{") {
+		t.Errorf("want JSON object in stdout, got: %q", stdout.String())
+	}
+}
+
+func TestRun_VerseInvalidBook(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"verse", "--book", "0", "--chapter", "1"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+	)
+	if code != usageExitCode {
+		t.Errorf("want exit %d for invalid book, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_VerseInvalidChapter(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"verse", "--book", "1", "--chapter", "0"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+	)
+	if code != usageExitCode {
+		t.Errorf("want exit %d for invalid chapter, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_VersePositionalArgs(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"verse", "--book", "1", "--chapter", "1", "extra"},
+		&bytes.Buffer{}, &bytes.Buffer{}, successDeps(),
+	)
+	if code != usageExitCode {
+		t.Errorf("want exit %d for positional args, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_VerseBadOutputFormat(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"verse", "--book", "1", "--chapter", "1", "--output", "xml"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+	)
+	if code != usageExitCode {
+		t.Errorf("want exit %d for bad format, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_VerseFetchError(t *testing.T) {
+	deps := Dependencies{Fetcher: &fakeFetcher{err: errors.New("network error")}}
+	code := Run(context.Background(),
+		[]string{"verse", "--book", "1", "--chapter", "1"},
+		&bytes.Buffer{}, &bytes.Buffer{}, deps,
+	)
+	if code != 1 {
+		t.Errorf("want exit 1 for fetch error, got %d", code)
+	}
+}
+
+func TestRun_VerseHelp(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"verse", "--help"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+	)
+	if code != 0 {
+		t.Errorf("want exit 0 for verse --help, got %d", code)
+	}
+}
