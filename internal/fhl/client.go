@@ -77,9 +77,10 @@ func (c *Client) Fetch(ctx context.Context, query QBQuery) (QBResponse, error) {
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return QBResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
 	}
-	if err := requireJSONContentType(resp.Header.Get("Content-Type")); err != nil {
-		return QBResponse{}, err
-	}
+	// Some FHL versions (e.g. ncv) return Content-Type: text/html even though
+	// the body is valid JSON. Record the mismatch but still attempt decoding;
+	// only surface the content-type error if JSON parsing also fails.
+	contentTypeErr := requireJSONContentType(resp.Header.Get("Content-Type"))
 
 	body, err := readBounded(resp.Body, c.maxResponseBytes)
 	if err != nil {
@@ -88,6 +89,9 @@ func (c *Client) Fetch(ctx context.Context, query QBQuery) (QBResponse, error) {
 
 	result, err := decodeQBResponse(body)
 	if err != nil {
+		if contentTypeErr != nil {
+			return QBResponse{}, fmt.Errorf("%w; %w", contentTypeErr, err)
+		}
 		return QBResponse{}, err
 	}
 	if err := ValidateQBResponse(result, query); err != nil {

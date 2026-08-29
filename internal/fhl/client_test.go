@@ -73,7 +73,8 @@ func TestClientFetch_NonSuccess(t *testing.T) {
 	}
 }
 
-func TestClientFetch_BadContentType(t *testing.T) {
+func TestClientFetch_BadContentType_HTMLBody(t *testing.T) {
+	// text/html with an HTML body must fail (both content-type and JSON errors reported).
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		w.Write([]byte("<html></html>"))
@@ -83,6 +84,27 @@ func TestClientFetch_BadContentType(t *testing.T) {
 	_, err := clientForTest(server).Fetch(context.Background(), testQuery())
 	if !errors.Is(err, ErrInvalidContentType) {
 		t.Fatalf("want ErrInvalidContentType, got %v", err)
+	}
+	if !errors.Is(err, ErrInvalidJSON) {
+		t.Fatalf("want ErrInvalidJSON wrapped in error, got %v", err)
+	}
+}
+
+func TestClientFetch_BadContentType_JSONBody(t *testing.T) {
+	// text/html with a valid JSON body must succeed (FHL ncv behaviour).
+	q := testQuery()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write(successBody(t, q))
+	}))
+	defer server.Close()
+
+	result, err := clientForTest(server).Fetch(context.Background(), q)
+	if err != nil {
+		t.Fatalf("unexpected error for text/html with valid JSON body: %v", err)
+	}
+	if len(result.Records) != 1 {
+		t.Errorf("want 1 record, got %d", len(result.Records))
 	}
 }
 
