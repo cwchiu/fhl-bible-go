@@ -33,6 +33,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return 0
 	case "verse":
 		return runVerse(ctx, args[1:], stdout, stderr, deps)
+	case "books":
+		return runBooks(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "error: unknown command %q\n", args[0])
 		printRootUsage(stderr)
@@ -121,13 +123,48 @@ func runVerse(ctx context.Context, args []string, stdout, stderr io.Writer, deps
 
 func printRootUsage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
-  fhl-bible-go verse [flags]
+  fhl-bible-go <command> [flags]
 
 Commands:
+  books    List all 66 Bible book IDs and names
   verse    Fetch Bible verses from the FHL qb.php API
 
-Run "fhl-bible-go verse --help" for available flags.
+Run "fhl-bible-go <command> --help" for available flags.
 `)
+}
+
+func runBooks(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("books", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: fhl-bible-go books [--output text|json]")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "List all 66 Bible book IDs and names.")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Flags:")
+		fs.PrintDefaults()
+	}
+	format := fs.String("output", output.FormatText, "Output format: text or json")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return usageExitCode
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "error: books does not accept positional arguments")
+		fs.Usage()
+		return usageExitCode
+	}
+	if *format != output.FormatText && *format != output.FormatJSON {
+		fmt.Fprintf(stderr, "error: unsupported output format %q\n", *format)
+		return usageExitCode
+	}
+	if err := output.RenderBooks(stdout, *format, fhl.AllBooks); err != nil {
+		fmt.Fprintf(stderr, "error: render books: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 func printVerseUsage(w io.Writer, fs *flag.FlagSet) {

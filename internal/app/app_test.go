@@ -154,3 +154,60 @@ func TestRun_VerseHelp(t *testing.T) {
 		t.Errorf("want exit 0 for verse --help, got %d", code)
 	}
 }
+
+func TestRun_BooksSuccess_Text(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"books"}, &stdout, &stderr, Dependencies{})
+	if code != 0 {
+		t.Errorf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "Gen") || !strings.Contains(out, "Rev") {
+		t.Errorf("want Gen and Rev in output, got: %q", out[:min(len(out), 100)])
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("want empty stderr for books text, got: %q", stderr.String())
+	}
+}
+
+func TestRun_BooksSuccess_JSON(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"books", "--output", "json"}, &stdout, &stderr, Dependencies{})
+	if code != 0 {
+		t.Errorf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if !strings.HasPrefix(strings.TrimSpace(stdout.String()), "[") {
+		t.Errorf("want JSON array in stdout, got: %q", stdout.String()[:min(len(stdout.String()), 50)])
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("want empty stderr for books json, got: %q", stderr.String())
+	}
+}
+
+func TestRun_BooksHelp(t *testing.T) {
+	code := Run(context.Background(), []string{"books", "--help"}, &bytes.Buffer{}, &bytes.Buffer{}, Dependencies{})
+	if code != 0 {
+		t.Errorf("want exit 0 for books --help, got %d", code)
+	}
+}
+
+func TestRun_BooksBadFormat(t *testing.T) {
+	code := Run(context.Background(), []string{"books", "--output", "csv"}, &bytes.Buffer{}, &bytes.Buffer{}, Dependencies{})
+	if code != usageExitCode {
+		t.Errorf("want exit %d for bad format, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_BooksPositionalArgs(t *testing.T) {
+	code := Run(context.Background(), []string{"books", "extra"}, &bytes.Buffer{}, &bytes.Buffer{}, Dependencies{})
+	if code != usageExitCode {
+		t.Errorf("want exit %d for positional args, got %d", usageExitCode, code)
+	}
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
