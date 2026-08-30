@@ -1,6 +1,6 @@
 # fhl-bible-go
 
-A modern Go 1.27 CLI for retrieving Bible verses from the [FHL qb.php JSON API](https://bible.fhl.net/json/). Standard library only, single binary, no runtime dependencies.
+A modern Go 1.27 CLI for retrieving Bible verses and commentaries from the [FHL Bible JSON API](https://bible.fhl.net/json/). Standard library only, single binary, no runtime dependencies.
 
 ## Install
 
@@ -8,7 +8,9 @@ A modern Go 1.27 CLI for retrieving Bible verses from the [FHL qb.php JSON API](
 go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 ```
 
-## Usage
+## Commands
+
+### `verse` — fetch Bible verses
 
 ```powershell
 # Genesis 1:1 in traditional Chinese (default)
@@ -23,6 +25,9 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 # Different translation
 .\fhl-bible-go.exe verse --book 1 --chapter 1 --verse 1 --version unv
 
+# Original language (Hebrew OT / Greek NT)
+.\fhl-bible-go.exe verse --book 1 --chapter 1 --verse 1 --version org
+
 # Machine-readable JSON output
 .\fhl-bible-go.exe verse --book 1 --chapter 1 --verse 1 --output json
 
@@ -33,19 +38,66 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 .\fhl-bible-go.exe verse --book 1 --chapter 1 --verse 1 --strong --timeout 5s --verbose
 ```
 
-## Flags
-
 | Flag | Default | Description |
 |---|---|---|
 | `--book` | required | Bible book ID (1–66). 1=Genesis, 66=Revelation. |
 | `--chapter` | required | Chapter number. |
 | `--verse` | (whole chapter) | Verse expression: `1`, `1-5`, `1,5,6`, `1-2,5,8-3`. |
-| `--version` | `nstrunv` | FHL translation code. |
+| `--version` | `nstrunv` | FHL translation code. Run `--help` for a full list. |
 | `--strong` | false | Include Strong's numbers. |
 | `--simplified` | false | Simplified Chinese (`gb=1`); default is traditional. |
 | `--output` | `text` | `text` for human-readable or `json` for machine-readable. |
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Write debug logs to stderr. |
+
+Available `--version` codes (run `verse --help` to see the full list):
+
+| Code | Translation |
+|---|---|
+| `unv` | 和合本 |
+| `rcuv` | 和合本 2010 |
+| `tcv2019` | 現代中文譯本 2019 |
+| `ncv` | 新譯本 |
+| `org` | 原文 (BHS Hebrew / UBS6 Greek) |
+| `esv` | ESV |
+| `kjv` | KJV |
+
+### `books` — list all 66 book IDs and names
+
+```powershell
+# Text table
+.\fhl-bible-go.exe books
+
+# JSON array
+.\fhl-bible-go.exe books --output json
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--output` | `text` | `text` or `json` |
+
+### `commentary` — fetch verse commentary
+
+```powershell
+# Commentary for Genesis 1:10
+.\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10
+
+# Whole-chapter section (verse 0)
+.\fhl-bible-go.exe commentary --book 1 --chapter 1
+
+# JSON output
+.\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10 --output json
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--book` | required | Bible book ID (1–66). Use `books` command for IDs. |
+| `--chapter` | required | Chapter number. |
+| `--verse` | `0` | Verse number (`0` = whole chapter section). |
+| `--simplified` | false | Simplified Chinese. |
+| `--output` | `text` | `text` or `json`. |
+| `--timeout` | `15s` | Whole-request deadline. |
+| `--verbose` | false | Debug logs to stderr. |
 
 ## Exit codes
 
