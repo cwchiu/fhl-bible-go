@@ -51,7 +51,7 @@ func (ts *toolSet) list() []tool {
 					"book":       map[string]any{"type": "integer", "description": "Bible book ID 1-66 (1=Genesis, 66=Revelation)"},
 					"chapter":    map[string]any{"type": "integer", "description": "Chapter number (required)"},
 					"verse":      map[string]any{"type": "string", "description": "Verse expression: '1', '1-5', '1,5,6' (omit for whole chapter)"},
-					"version":    map[string]any{"type": "string", "description": "Translation code (default: nstrunv). Use 'org' for original language. Run books tool for more info."},
+					"version":    versionSchema(),
 					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese (default false = traditional)"},
 					"strong":     map[string]any{"type": "boolean", "description": "Include Strong's numbers"},
 				},
@@ -266,4 +266,26 @@ func orEmpty(raw json.RawMessage) json.RawMessage {
 		return json.RawMessage(`{}`)
 	}
 	return raw
+}
+
+// versionSchema builds a JSON Schema property for the verse --version parameter.
+// It includes an enum of known codes and a description listing each code and name.
+func versionSchema() map[string]any {
+	codes := make([]string, 0, len(fhl.KnownVersions)+1)
+	lines := make([]string, 0, len(fhl.KnownVersions)+1)
+	codes = append(codes, "nstrunv")
+	lines = append(lines, "nstrunv — 新標準譯本 (default)")
+	for _, v := range fhl.KnownVersions {
+		codes = append(codes, v.Code)
+		lines = append(lines, fmt.Sprintf("%s — %s", v.Code, v.Name))
+	}
+	desc := "Translation version code (default: nstrunv).\nAvailable versions:\n"
+	for _, l := range lines {
+		desc += "  " + l + "\n"
+	}
+	return map[string]any{
+		"type":        "string",
+		"description": desc,
+		"enum":        codes,
+	}
 }
