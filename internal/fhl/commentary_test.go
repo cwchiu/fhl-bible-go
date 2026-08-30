@@ -64,8 +64,8 @@ func TestSCQuery_URL_Simplified(t *testing.T) {
 		t.Errorf("gb = %q, want %q (simplified)", got, "1")
 	}
 	// book 40 = Matthew
-	if got := u.Query().Get("engs"); got != "Mat" {
-		t.Errorf("engs = %q, want %q", got, "Mat")
+	if got := u.Query().Get("engs"); got != "Matt" {
+		t.Errorf("engs = %q, want %q", got, "Matt")
 	}
 }
 

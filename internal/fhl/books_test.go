@@ -30,6 +30,29 @@ func TestAllBooks_NoEmptyFields(t *testing.T) {
 	}
 }
 
+func TestAllBooks_KeyAbbreviations(t *testing.T) {
+	cases := []struct {
+		id   int
+		engs string
+	}{
+		{2, "Ex"},
+		{5, "Deut"},
+		{9, "1 Sam"},
+		{40, "Matt"},
+		{43, "John"},
+		{46, "1 Cor"},
+		{52, "1 Thess"},
+		{62, "1 John"},
+		{65, "Jude"},
+	}
+	for _, c := range cases {
+		b := AllBooks[c.id-1]
+		if b.Engs != c.engs {
+			t.Errorf("book %d: Engs = %q, want %q", c.id, b.Engs, c.engs)
+		}
+	}
+}
+
 func TestAllBooks_FirstAndLast(t *testing.T) {
 	first := AllBooks[0]
 	if first.ID != 1 || first.Engs != "Gen" {

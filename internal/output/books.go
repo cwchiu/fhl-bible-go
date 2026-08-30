@@ -22,7 +22,7 @@ func RenderBooks(writer io.Writer, format string, books []fhl.Book) error {
 
 func renderBooksText(writer io.Writer, books []fhl.Book) error {
 	for _, b := range books {
-		if _, err := fmt.Fprintf(writer, "%2d  %-4s  %-6s  %s\n", b.ID, b.Engs, b.Chinese, b.English); err != nil {
+		if _, err := fmt.Fprintf(writer, "%2d  %-8s  %-6s  %s\n", b.ID, b.Engs, b.Chinese, b.English); err != nil {
 			return err
 		}
 	}
