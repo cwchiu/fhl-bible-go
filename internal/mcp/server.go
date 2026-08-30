@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -65,7 +66,10 @@ func NewServer(deps Dependencies, logger *slog.Logger) *Server {
 // Serve reads newline-delimited JSON-RPC messages from in and writes responses
 // to out until in returns EOF or ctx is cancelled.
 func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
-	s.logger.Info("mcp stdio server started")
+	s.logger.Info("mcp stdio server ready",
+		"transport", "stdio",
+		"protocol", protocolVersion,
+		"note", "send JSON-RPC 2.0 on stdin; responses on stdout")
 	scanner := bufio.NewScanner(in)
 	// 1 MiB buffer for incoming messages.
 	scanner.Buffer(make([]byte, 1<<20), 1<<20)
@@ -230,8 +234,22 @@ func (sm *sessionMap) remove(sess *session) {
 // Clients connect via GET /sse to receive SSE events and POST to
 // /message?sessionId=<id> to send JSON-RPC requests.
 func (s *Server) ServeHTTP(ctx context.Context, addr string) error {
+	// Bind the socket first so we know the actual address before logging.
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("mcp http listen %s: %w", addr, err)
+	}
+
+	actualAddr := ln.Addr().String()
+	s.logger.Info("mcp http server ready",
+		"addr", actualAddr,
+		"sse_url", "http://"+actualAddr+"/sse",
+		"message_url", "http://"+actualAddr+"/message?sessionId=<id>",
+		"transport", "http+sse",
+		"protocol", protocolVersion,
+	)
+
 	srv := &http.Server{
-		Addr:        addr,
 		Handler:     s.NewHTTPHandler(ctx),
 		ReadTimeout: 30 * time.Second,
 		// WriteTimeout intentionally 0: SSE connections are long-lived.
@@ -245,8 +263,7 @@ func (s *Server) ServeHTTP(ctx context.Context, addr string) error {
 		_ = srv.Shutdown(shutCtx)
 	}()
 
-	s.logger.Info("mcp http server listening", "addr", addr, "transport", "http+sse")
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("mcp http server: %w", err)
 	}
 	return nil
