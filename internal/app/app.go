@@ -375,12 +375,13 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Start an MCP (Model Context Protocol) server.")
 		fmt.Fprintln(stderr, "  stdio  — reads JSON-RPC from stdin, writes to stdout (default)")
-		fmt.Fprintln(stderr, "  http   — HTTP+SSE server; GET /sse for events, POST /message for requests")
+		fmt.Fprintln(stderr, "  http   — Streamable HTTP (stateless, protocol 2025-03-26); POST /mcp")
+		fmt.Fprintln(stderr, "  sse    — legacy HTTP+SSE (protocol 2024-11-05); GET /sse + POST /message")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Environment variables (flags take precedence):")
-		fmt.Fprintln(stderr, "  FHL_MCP_PROTOCOL  stdio|http")
-		fmt.Fprintln(stderr, "  FHL_MCP_HOST      listen host (http only)")
-		fmt.Fprintln(stderr, "  FHL_MCP_PORT      listen port (http only)")
+		fmt.Fprintln(stderr, "  FHL_MCP_PROTOCOL  stdio|http|sse")
+		fmt.Fprintln(stderr, "  FHL_MCP_HOST      listen host (http/sse only)")
+		fmt.Fprintln(stderr, "  FHL_MCP_PORT      listen port (http/sse only)")
 		fmt.Fprintln(stderr, "  FHL_MCP_TIMEOUT   per-request timeout (e.g. 15s)")
 		fmt.Fprintln(stderr, "  FHL_MCP_VERBOSE   true|false")
 		fmt.Fprintln(stderr)
@@ -437,15 +438,24 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		}
 	case "http":
 		addr := net.JoinHostPort(*host, *port)
-		if err := server.ServeHTTP(ctx, addr); err != nil {
+		if err := server.ServeStreamableHTTP(ctx, addr); err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return 0
 			}
 			fmt.Fprintf(stderr, "error: mcp http server: %v\n", err)
 			return 1
 		}
+	case "sse":
+		addr := net.JoinHostPort(*host, *port)
+		if err := server.ServeHTTP(ctx, addr); err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return 0
+			}
+			fmt.Fprintf(stderr, "error: mcp sse server: %v\n", err)
+			return 1
+		}
 	default:
-		fmt.Fprintf(stderr, "error: unsupported protocol %q (use stdio or http)\n", *protocol)
+		fmt.Fprintf(stderr, "error: unsupported protocol %q (use stdio, http, or sse)\n", *protocol)
 		return usageExitCode
 	}
 	return 0

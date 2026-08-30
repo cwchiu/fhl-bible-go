@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -232,6 +233,120 @@ func TestServe_ParseError(t *testing.T) {
 	if int(errObj["code"].(float64)) != -32700 {
 		t.Errorf("want -32700 parse error, got %v", errObj["code"])
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Streamable HTTP transport tests (MCP 2025-03-26, stateless)
+// ---------------------------------------------------------------------------
+
+func TestStreamable_Initialize(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	server := newTestServer(mcp.Dependencies{Timeout: 5 * time.Second})
+	ts := httptest.NewServer(server.NewStreamableHTTPHandler(ctx))
+	defer ts.Close()
+
+	resp := postJSON(t, ts.URL+"/mcp", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	var result map[string]any
+	json.NewDecoder(resp.Body).Decode(&result)
+	res, _ := result["result"].(map[string]any)
+	if v, _ := res["protocolVersion"].(string); v != "2025-03-26" {
+		t.Errorf("protocolVersion = %q, want 2025-03-26", v)
+	}
+}
+
+func TestStreamable_ToolsList(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	server := newTestServer(mcp.Dependencies{Timeout: 5 * time.Second})
+	ts := httptest.NewServer(server.NewStreamableHTTPHandler(ctx))
+	defer ts.Close()
+
+	resp := postJSON(t, ts.URL+"/mcp", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	defer resp.Body.Close()
+
+	var result map[string]any
+	json.NewDecoder(resp.Body).Decode(&result)
+	res, _ := result["result"].(map[string]any)
+	tools, _ := res["tools"].([]any)
+	if len(tools) != 4 {
+		t.Errorf("want 4 tools, got %d", len(tools))
+	}
+}
+
+func TestStreamable_ToolsCall_Books(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	server := newTestServer(mcp.Dependencies{Timeout: 5 * time.Second})
+	ts := httptest.NewServer(server.NewStreamableHTTPHandler(ctx))
+	defer ts.Close()
+
+	resp := postJSON(t, ts.URL+"/mcp",
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"books","arguments":{}}}`)
+	defer resp.Body.Close()
+
+	var result map[string]any
+	json.NewDecoder(resp.Body).Decode(&result)
+	res, _ := result["result"].(map[string]any)
+	if res["isError"] == true {
+		t.Errorf("unexpected isError=true: %v", res)
+	}
+	content, _ := res["content"].([]any)
+	if len(content) == 0 {
+		t.Fatal("empty content")
+	}
+	text, _ := content[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "Gen") {
+		t.Errorf("books missing Gen in output")
+	}
+}
+
+func TestStreamable_Notification_202(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	server := newTestServer(mcp.Dependencies{})
+	ts := httptest.NewServer(server.NewStreamableHTTPHandler(ctx))
+	defer ts.Close()
+
+	// Notification (no id) must return 202 with no body.
+	resp := postJSON(t, ts.URL+"/mcp", `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Errorf("notification status = %d, want 202", resp.StatusCode)
+	}
+}
+
+func TestStreamable_Stateless(t *testing.T) {
+	// Each POST is fully independent — no session needed.
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	server := newTestServer(mcp.Dependencies{Timeout: 5 * time.Second})
+	ts := httptest.NewServer(server.NewStreamableHTTPHandler(ctx))
+	defer ts.Close()
+
+	// Two separate clients, no prior SSE connection, both succeed.
+	for i := 1; i <= 2; i++ {
+		resp := postJSON(t, ts.URL+"/mcp",
+			fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/list"}`, i))
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("request %d: status = %d, want 200", i, resp.StatusCode)
+		}
+	}
+}
+
+func postJSON(t *testing.T, url, body string) *http.Response {
+	t.Helper()
+	resp, err := http.Post(url, "application/json", strings.NewReader(body)) //nolint:noctx
+	if err != nil {
+		t.Fatalf("POST %s: %v", url, err)
+	}
+	return resp
 }
 
 // ---------------------------------------------------------------------------

@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	protocolVersion = "2024-11-05"
-	serverName      = "fhl-bible-go"
-	serverVersion   = "0.1"
+	protocolVersion           = "2024-11-05" // HTTP+SSE (sse transport)
+	streamableProtocolVersion = "2025-03-26" // Streamable HTTP (http transport)
+	serverName                = "fhl-bible-go"
+	serverVersion             = "0.1"
 )
 
 // JSON-RPC 2.0 standard error codes.
@@ -183,7 +184,132 @@ func (s *Server) handleToolsCall(ctx context.Context, raw json.RawMessage) rpcRe
 }
 
 // ---------------------------------------------------------------------------
-// HTTP+SSE transport
+// Streamable HTTP transport (MCP 2025-03-26, stateless)
+// ---------------------------------------------------------------------------
+
+// ServeStreamableHTTP starts a stateless MCP Streamable HTTP server (protocol 2025-03-26).
+// Single endpoint POST /mcp: client sends JSON-RPC, server responds with JSON inline.
+// Optional GET /mcp for server-initiated SSE notifications (kept open until ctx cancel).
+func (s *Server) ServeStreamableHTTP(ctx context.Context, addr string) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("mcp http listen %s: %w", addr, err)
+	}
+
+	actualAddr := ln.Addr().String()
+	s.logger.Info("mcp streamable http server ready",
+		"addr", actualAddr,
+		"endpoint", "http://"+actualAddr+"/mcp",
+		"transport", "streamable-http",
+		"protocol", streamableProtocolVersion,
+	)
+
+	srv := &http.Server{
+		Handler:     s.NewStreamableHTTPHandler(ctx),
+		ReadTimeout: 30 * time.Second,
+		IdleTimeout: 60 * time.Second,
+	}
+
+	go func() {
+		<-ctx.Done()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutCtx)
+	}()
+
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("mcp streamable http server: %w", err)
+	}
+	return nil
+}
+
+// NewStreamableHTTPHandler returns an http.Handler for the Streamable HTTP transport.
+// Suitable for testing with httptest or embedding in existing HTTP servers.
+func (s *Server) NewStreamableHTTPHandler(ctx context.Context) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/mcp", s.handleStreamable(ctx))
+	return mux
+}
+
+func (s *Server) handleStreamable(ctx context.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			s.handleStreamablePost(ctx, w, r)
+		case http.MethodGet:
+			// Optional: server-initiated SSE stream for notifications.
+			// We keep the connection open but send no messages (no server push in this impl).
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.WriteHeader(http.StatusOK)
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			select {
+			case <-r.Context().Done():
+			case <-ctx.Done():
+			}
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	}
+}
+
+func (s *Server) handleStreamablePost(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, "read error", http.StatusBadRequest)
+		return
+	}
+
+	var req rpcRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		s.logger.Debug("mcp streamable parse error", "err", err)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(rpcResponse{
+			JSONRPC: "2.0",
+			ID:      json.RawMessage(`null`),
+			Error:   &rpcError{Code: codeParseError, Message: err.Error()},
+		})
+		return
+	}
+
+	// Notification (no id): acknowledge with 202, no response body.
+	if len(req.ID) == 0 {
+		s.logger.Debug("mcp streamable notification", "method", req.Method)
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+
+	s.logger.Debug("mcp streamable request", "method", req.Method)
+
+	var resp rpcResponse
+	if req.Method == "initialize" {
+		// Streamable HTTP uses protocol version 2025-03-26.
+		resp = rpcResponse{
+			Result: map[string]any{
+				"protocolVersion": streamableProtocolVersion,
+				"capabilities":    map[string]any{"tools": map[string]any{}},
+				"serverInfo":      map[string]any{"name": serverName, "version": serverVersion},
+			},
+		}
+	} else {
+		resp = s.dispatch(ctx, &req)
+	}
+	resp.JSONRPC = "2.0"
+	resp.ID = req.ID
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		s.logger.Error("mcp streamable encode response", "err", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// HTTP+SSE transport (MCP 2024-11-05, legacy — use sse transport)
 // ---------------------------------------------------------------------------
 
 // session represents an active SSE client connection.

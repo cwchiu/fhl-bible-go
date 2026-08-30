@@ -126,37 +126,50 @@ Fetch original-language word analysis from the FHL `qp.php` API. Each word in th
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Debug logs to stderr. |
 
-### `mcp` — MCP stdio/http server
+### `mcp` — MCP server (stdio / Streamable HTTP / SSE)
 
-Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all four commands (`verse`, `books`, `commentary`, `words`) as MCP tools. Supports two transports:
+Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all four commands (`verse`, `books`, `commentary`, `words`) as MCP tools.
 
-- **stdio** (default) — reads JSON-RPC 2.0 from stdin, writes responses to stdout; ideal for Claude Desktop / Claude Code
-- **http** — HTTP+SSE server; clients connect via `GET /sse` for events and `POST /message?sessionId=<id>` for requests
+| Transport | Flag | Protocol | Description |
+|---|---|---|---|
+| **stdio** | `--protocol stdio` | `2024-11-05` | Default. JSON-RPC on stdin/stdout |
+| **http** | `--protocol http` | `2025-03-26` | **Streamable HTTP** (stateless, current mainstream). POST `/mcp` |
+| **sse** | `--protocol sse` | `2024-11-05` | Legacy HTTP+SSE. GET `/sse` + POST `/message` |
 
 ```powershell
-# stdio mode (default)
+# stdio (default)
 .\fhl-bible-go.exe mcp
 
-# HTTP+SSE mode
+# Streamable HTTP (stateless, recommended for network deployment)
 .\fhl-bible-go.exe mcp --protocol http --host 0.0.0.0 --port 10000
 
-# With debug logging
-.\fhl-bible-go.exe mcp --protocol http --verbose
+# Legacy HTTP+SSE
+.\fhl-bible-go.exe mcp --protocol sse --port 10000 --verbose
 ```
 
 | Flag | Default | Env var | Description |
 |---|---|---|---|
-| `--protocol` | `stdio` | `FHL_MCP_PROTOCOL` | Transport: `stdio` or `http` |
-| `--host` | `0.0.0.0` | `FHL_MCP_HOST` | Listen host (http only) |
-| `--port` | `10000` | `FHL_MCP_PORT` | Listen port (http only) |
+| `--protocol` | `stdio` | `FHL_MCP_PROTOCOL` | Transport: `stdio`, `http`, or `sse` |
+| `--host` | `0.0.0.0` | `FHL_MCP_HOST` | Listen host (http/sse only) |
+| `--port` | `10000` | `FHL_MCP_PORT` | Listen port (http/sse only) |
 | `--timeout` | `15s` | `FHL_MCP_TIMEOUT` | Per-request tool call timeout |
-| `--verbose` | `false` | `FHL_MCP_VERBOSE` | Debug logs to stderr (Info level always active) |
+| `--verbose` | `false` | `FHL_MCP_VERBOSE` | Debug logs (Info level always active) |
 
-Environment variables set defaults; CLI flags override them.
+#### Streamable HTTP (`--protocol http`)
+
+Single stateless endpoint — no session management, no persistent connection required:
+
+```bash
+# Start server
+fhl-bible-go mcp --protocol http --port 10000
+
+# Call tools directly
+curl -X POST http://localhost:10000/mcp \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"books","arguments":{}}}'
+```
 
 #### Claude Desktop integration (stdio)
-
-Add to your `claude_desktop_config.json`:
 
 ```json
 {
@@ -181,21 +194,6 @@ On Windows, use the full path:
   }
 }
 ```
-
-#### HTTP+SSE integration
-
-```json
-{
-  "mcpServers": {
-    "fhl-bible": {
-      "command": "fhl-bible-go",
-      "args": ["mcp", "--protocol", "http", "--port", "10000"]
-    }
-  }
-}
-```
-
-Or run the server independently and point your client at `http://localhost:10000/sse`.
 
 #### Available MCP tools
 
