@@ -338,3 +338,129 @@ func TestRun_CommentaryHelp(t *testing.T) {
 		t.Errorf("want exit 0 for commentary --help, got %d", code)
 	}
 }
+
+// --- words tests ---
+
+type fakeWordAnalysisFetcher struct {
+	response fhl.QPResponse
+	err      error
+}
+
+func (f *fakeWordAnalysisFetcher) FetchWordAnalysis(_ context.Context, _ fhl.QPQuery) (fhl.QPResponse, error) {
+	return f.response, f.err
+}
+
+func wordsDeps() Dependencies {
+	return Dependencies{
+		WordAnalysisFetcher: &fakeWordAnalysisFetcher{
+			response: fhl.QPResponse{
+				Status:      "success",
+				RecordCount: 2,
+				N:           1,
+				Records: []fhl.WordRec{
+					{WordIndex: 0, Word: "וַיִּקְרָא", Explain: "直譯文字", ChineseF: "創世記", Chapter: 1, Verse: 10},
+					{WordIndex: 1, Word: "word1", StrongNum: "07121", Explain: "喊叫"},
+				},
+			},
+		},
+	}
+}
+
+func TestRun_WordsSuccess_Text(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"words", "--book", "1", "--chapter", "1", "--verse", "10"},
+		&stdout, &stderr, wordsDeps(),
+	)
+	if code != 0 {
+		t.Errorf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "07121") {
+		t.Errorf("want Strong's number in output, got: %q", stdout.String())
+	}
+}
+
+func TestRun_WordsSuccess_JSON(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"words", "--book", "1", "--chapter", "1", "--verse", "1", "--output", "json"},
+		&stdout, &stderr, wordsDeps(),
+	)
+	if code != 0 {
+		t.Errorf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if !strings.HasPrefix(strings.TrimSpace(stdout.String()), "{") {
+		t.Errorf("want JSON object in stdout, got: %q", stdout.String())
+	}
+}
+
+func TestRun_WordsInvalidBook(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"words", "--book", "0", "--chapter", "1", "--verse", "1"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+	)
+	if code != usageExitCode {
+		t.Errorf("want exit %d for invalid book, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_WordsInvalidChapter(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"words", "--book", "1", "--chapter", "0", "--verse", "1"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+	)
+	if code != usageExitCode {
+		t.Errorf("want exit %d for invalid chapter, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_WordsInvalidVerse(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"words", "--book", "1", "--chapter", "1", "--verse", "0"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+	)
+	if code != usageExitCode {
+		t.Errorf("want exit %d for verse=0, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_WordsPositionalArgs(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"words", "--book", "1", "--chapter", "1", "--verse", "1", "extra"},
+		&bytes.Buffer{}, &bytes.Buffer{}, wordsDeps(),
+	)
+	if code != usageExitCode {
+		t.Errorf("want exit %d for positional args, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_WordsBadOutputFormat(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"words", "--book", "1", "--chapter", "1", "--verse", "1", "--output", "xml"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+	)
+	if code != usageExitCode {
+		t.Errorf("want exit %d for bad format, got %d", usageExitCode, code)
+	}
+}
+
+func TestRun_WordsFetchError(t *testing.T) {
+	deps := Dependencies{WordAnalysisFetcher: &fakeWordAnalysisFetcher{err: errors.New("network error")}}
+	code := Run(context.Background(),
+		[]string{"words", "--book", "1", "--chapter", "1", "--verse", "1"},
+		&bytes.Buffer{}, &bytes.Buffer{}, deps,
+	)
+	if code != 1 {
+		t.Errorf("want exit 1 for fetch error, got %d", code)
+	}
+}
+
+func TestRun_WordsHelp(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"words", "--help"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{},
+	)
+	if code != 0 {
+		t.Errorf("want exit 0 for words --help, got %d", code)
+	}
+}

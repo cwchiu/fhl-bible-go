@@ -12,4 +12,6 @@ var (
 	ErrInvalidResponse        = errors.New("invalid qb response")
 	ErrInvalidCommentaryQuery = errors.New("invalid sc query")
 	ErrInvalidSCResponse      = errors.New("invalid sc response")
+	ErrInvalidWordsQuery      = errors.New("invalid qp query")
+	ErrInvalidQPResponse      = errors.New("invalid qp response")
 )

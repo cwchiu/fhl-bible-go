@@ -99,6 +99,33 @@ Available `--version` codes (run `verse --help` to see the full list):
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Debug logs to stderr. |
 
+### `words` — fetch word analysis (字彙分析)
+
+Fetch original-language word analysis from the FHL `qp.php` API. Each word in the verse shows its Strong's number, grammatical form, root, and Chinese meaning.
+
+> **Note:** Not all 66 books have word analysis data. Books without data return an API error.
+
+```powershell
+# Word analysis for Genesis 1:10
+.\fhl-bible-go.exe words --book 1 --chapter 1 --verse 10
+
+# JSON output
+.\fhl-bible-go.exe words --book 1 --chapter 1 --verse 10 --output json
+
+# Simplified Chinese
+.\fhl-bible-go.exe words --book 1 --chapter 1 --verse 10 --simplified
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--book` | required | Bible book ID (1–66). |
+| `--chapter` | required | Chapter number. |
+| `--verse` | required | Verse number (≥1; qp.php requires a specific verse). |
+| `--simplified` | false | Simplified Chinese. |
+| `--output` | `text` | `text` or `json`. |
+| `--timeout` | `15s` | Whole-request deadline. |
+| `--verbose` | false | Debug logs to stderr. |
+
 ## Exit codes
 
 | Code | Meaning |

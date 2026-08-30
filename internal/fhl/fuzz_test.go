@@ -75,3 +75,18 @@ func FuzzSCQueryValidate(f *testing.F) {
 		_ = q.Validate()
 	})
 }
+
+// FuzzQPQueryValidate verifies that QPQuery.Validate never panics.
+func FuzzQPQueryValidate(f *testing.F) {
+	f.Add(1, 1, 1)
+	f.Add(39, 10, 5)
+	f.Add(40, 3, 16)
+	f.Add(66, 22, 21)
+	f.Add(0, 0, 0)
+	f.Add(67, 200, 9999)
+
+	f.Fuzz(func(t *testing.T, book, chapter, verse int) {
+		q := QPQuery{Book: book, Chapter: chapter, Verse: verse}
+		_ = q.Validate()
+	})
+}
