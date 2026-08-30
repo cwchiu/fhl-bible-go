@@ -204,6 +204,49 @@ On Windows, use the full path:
 | `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `simplified`? (bool) |
 | `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
 
+## Docker
+
+Pre-built images are published to the [GitHub Container Registry](https://ghcr.io/cwchiu/fhl-bible-go) via GitHub Actions.
+
+### Image tags
+
+| Event | Tags produced |
+|---|---|
+| Push to `main` branch | `ghcr.io/cwchiu/fhl-bible-go:main` |
+| Push tag `v1.2.3` | `ghcr.io/cwchiu/fhl-bible-go:1.2.3`, `:1.2`, `:latest` |
+
+`main` is the **development** build; version tags are **release** builds.
+
+### Pull and run
+
+```bash
+# Latest release
+docker pull ghcr.io/cwchiu/fhl-bible-go:latest
+
+# Development build
+docker pull ghcr.io/cwchiu/fhl-bible-go:main
+
+# Fetch Genesis 1:1
+docker run --rm ghcr.io/cwchiu/fhl-bible-go:latest verse --book 1 --chapter 1 --verse 1
+
+# Run as MCP Streamable HTTP server on port 10000
+docker run --rm -p 10000:10000 ghcr.io/cwchiu/fhl-bible-go:latest \
+  mcp --protocol http --host 0.0.0.0 --port 10000
+```
+
+### CI workflow (`.github/workflows/docker-publish.yml`)
+
+| Step | Detail |
+|---|---|
+| **Trigger** | Push to `main` or any `v*` tag |
+| **Test** | `go vet ./...` + `go test ./...` on `golang:1.27` |
+| **Build** | Multi-stage Docker build (Go 1.27 builder → `distroless/static-debian12`) |
+| **Platforms** | `linux/amd64` + `linux/arm64` |
+| **Auth** | `GITHUB_TOKEN` — no extra secrets needed |
+| **Cache** | GitHub Actions cache (`type=gha`) for faster rebuilds |
+
+A push is blocked if any test fails — the `build-push` job depends on `test`.
+
 ## Exit codes
 
 | Code | Meaning |
