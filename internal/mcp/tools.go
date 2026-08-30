@@ -1,0 +1,269 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/cwchiu/fhl-bible-go/internal/fhl"
+	"github.com/cwchiu/fhl-bible-go/internal/output"
+)
+
+// Dependencies holds the fetchers and per-request timeout for the MCP server.
+type Dependencies struct {
+	Fetcher             fhl.Fetcher
+	CommentaryFetcher   fhl.CommentaryFetcher
+	WordAnalysisFetcher fhl.WordAnalysisFetcher
+	Timeout             time.Duration
+}
+
+// textContent is an MCP content item of type "text".
+type textContent struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+// tool describes an MCP tool with its JSON Schema for client discovery.
+type tool struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	InputSchema map[string]any `json:"inputSchema"`
+}
+
+type toolSet struct {
+	deps Dependencies
+}
+
+func newToolSet(deps Dependencies) *toolSet {
+	return &toolSet{deps: deps}
+}
+
+func (ts *toolSet) list() []tool {
+	return []tool{
+		{
+			Name:        "verse",
+			Description: "Fetch Bible verses from FHL qb.php API. Returns verse text with book, chapter, and verse info.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"book":       map[string]any{"type": "integer", "description": "Bible book ID 1-66 (1=Genesis, 66=Revelation)"},
+					"chapter":    map[string]any{"type": "integer", "description": "Chapter number (required)"},
+					"verse":      map[string]any{"type": "string", "description": "Verse expression: '1', '1-5', '1,5,6' (omit for whole chapter)"},
+					"version":    map[string]any{"type": "string", "description": "Translation code (default: nstrunv). Use 'org' for original language. Run books tool for more info."},
+					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese (default false = traditional)"},
+					"strong":     map[string]any{"type": "boolean", "description": "Include Strong's numbers"},
+				},
+				"required": []string{"book", "chapter"},
+			},
+		},
+		{
+			Name:        "books",
+			Description: "List all 66 Bible book IDs with English abbreviations and Chinese names.",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
+		{
+			Name:        "commentary",
+			Description: "Fetch Bible commentary for a verse from FHL sc.php. Returns commentary text.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"book":       map[string]any{"type": "integer", "description": "Bible book ID 1-66"},
+					"chapter":    map[string]any{"type": "integer", "description": "Chapter number"},
+					"verse":      map[string]any{"type": "integer", "description": "Verse number (0 = whole chapter section, default 0)"},
+					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+				},
+				"required": []string{"book", "chapter"},
+			},
+		},
+		{
+			Name:        "words",
+			Description: "Fetch original-language word analysis for a Bible verse from FHL qp.php. Shows Strong's numbers, grammatical form, and meanings.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"book":       map[string]any{"type": "integer", "description": "Bible book ID 1-66"},
+					"chapter":    map[string]any{"type": "integer", "description": "Chapter number"},
+					"verse":      map[string]any{"type": "integer", "description": "Verse number (required, must be ≥1)"},
+					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+				},
+				"required": []string{"book", "chapter", "verse"},
+			},
+		},
+	}
+}
+
+// call dispatches to the named tool and returns (content, isError).
+func (ts *toolSet) call(ctx context.Context, name string, args json.RawMessage) ([]textContent, bool) {
+	timeout := ts.deps.Timeout
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	switch name {
+	case "verse":
+		return ts.callVerse(reqCtx, args)
+	case "books":
+		return ts.callBooks()
+	case "commentary":
+		return ts.callCommentary(reqCtx, args)
+	case "words":
+		return ts.callWords(reqCtx, args)
+	default:
+		return errorContent(fmt.Sprintf("unknown tool: %q", name)), true
+	}
+}
+
+// --- verse ---
+
+type verseArgs struct {
+	Book       int    `json:"book"`
+	Chapter    int    `json:"chapter"`
+	Verse      string `json:"verse"`
+	Version    string `json:"version"`
+	Simplified bool   `json:"simplified"`
+	Strong     bool   `json:"strong"`
+}
+
+func (ts *toolSet) callVerse(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
+	var a verseArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	if a.Version == "" {
+		a.Version = "nstrunv"
+	}
+	query := fhl.QBQuery{
+		Book:       a.Book,
+		Chapter:    a.Chapter,
+		Verse:      a.Verse,
+		Version:    a.Version,
+		Strong:     a.Strong,
+		Simplified: a.Simplified,
+	}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error()), true
+	}
+
+	fetcher := ts.deps.Fetcher
+	if fetcher == nil {
+		fetcher = fhl.NewClient(nil)
+	}
+	resp, err := fetcher.Fetch(ctx, query)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	var buf bytes.Buffer
+	if err := output.Render(&buf, output.FormatText, resp); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- books ---
+
+func (ts *toolSet) callBooks() ([]textContent, bool) {
+	var buf bytes.Buffer
+	if err := output.RenderBooks(&buf, output.FormatText, fhl.AllBooks); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- commentary ---
+
+type commentaryArgs struct {
+	Book       int  `json:"book"`
+	Chapter    int  `json:"chapter"`
+	Verse      int  `json:"verse"`
+	Simplified bool `json:"simplified"`
+}
+
+func (ts *toolSet) callCommentary(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
+	var a commentaryArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	query := fhl.SCQuery{
+		Book:       a.Book,
+		Chapter:    a.Chapter,
+		Verse:      a.Verse,
+		Simplified: a.Simplified,
+	}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error()), true
+	}
+
+	fetcher := ts.deps.CommentaryFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewCommentaryClient(nil)
+	}
+	resp, err := fetcher.FetchCommentary(ctx, query)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	var buf bytes.Buffer
+	if err := output.RenderCommentary(&buf, output.FormatText, resp); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- words ---
+
+type wordsArgs struct {
+	Book       int  `json:"book"`
+	Chapter    int  `json:"chapter"`
+	Verse      int  `json:"verse"`
+	Simplified bool `json:"simplified"`
+}
+
+func (ts *toolSet) callWords(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
+	var a wordsArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	query := fhl.QPQuery{
+		Book:       a.Book,
+		Chapter:    a.Chapter,
+		Verse:      a.Verse,
+		Simplified: a.Simplified,
+	}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error()), true
+	}
+
+	fetcher := ts.deps.WordAnalysisFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewWordAnalysisClient(nil)
+	}
+	resp, err := fetcher.FetchWordAnalysis(ctx, query)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	var buf bytes.Buffer
+	if err := output.RenderWordAnalysis(&buf, output.FormatText, resp); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- helpers ---
+
+func errorContent(msg string) []textContent {
+	return []textContent{{Type: "text", Text: msg}}
+}
+
+// orEmpty returns raw if non-nil, otherwise "{}" so Unmarshal into a struct works.
+func orEmpty(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return json.RawMessage(`{}`)
+	}
+	return raw
+}

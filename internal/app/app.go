@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/cwchiu/fhl-bible-go/internal/fhl"
+	"github.com/cwchiu/fhl-bible-go/internal/mcp"
 	"github.com/cwchiu/fhl-bible-go/internal/output"
 )
 
@@ -21,6 +23,7 @@ type Dependencies struct {
 	CommentaryFetcher   fhl.CommentaryFetcher
 	WordAnalysisFetcher fhl.WordAnalysisFetcher
 	Logger              *slog.Logger
+	Stdin               io.Reader // nil falls back to os.Stdin (used by mcp command)
 }
 
 // Run parses args, executes the requested command, and returns a process exit code.
@@ -41,6 +44,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return runCommentary(ctx, args[1:], stdout, stderr, deps)
 	case "words":
 		return runWordAnalysis(ctx, args[1:], stdout, stderr, deps)
+	case "mcp":
+		return runMCP(ctx, args[1:], stdout, stderr, deps)
 	default:
 		fmt.Fprintf(stderr, "error: unknown command %q\n", args[0])
 		printRootUsage(stderr)
@@ -134,6 +139,7 @@ func printRootUsage(w io.Writer) {
 Commands:
   books        List all 66 Bible book IDs and names
   commentary   Fetch commentary for a Bible verse from FHL sc.php
+  mcp          Start an MCP stdio server exposing all commands as tools
   verse        Fetch Bible verses from the FHL qb.php API
   words        Fetch word analysis for a Bible verse from FHL qp.php
 
@@ -356,4 +362,64 @@ func printVerseUsage(w io.Writer, fs *flag.FlagSet) {
 	for _, v := range fhl.KnownVersions {
 		fmt.Fprintf(w, "  %-12s %s\n", v.Code, v.Name)
 	}
+}
+
+func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
+	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: fhl-bible-go mcp [flags]")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Start an MCP (Model Context Protocol) stdio server.")
+		fmt.Fprintln(stderr, "Reads JSON-RPC 2.0 messages from stdin, writes responses to stdout.")
+		fmt.Fprintln(stderr, "Exposes verse, books, commentary, and words as MCP tools.")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Flags:")
+		fs.PrintDefaults()
+	}
+	timeout := fs.Duration("timeout", 15*time.Second, "Per-request timeout")
+	verbose := fs.Bool("verbose", false, "Write debug logs to stderr")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return usageExitCode
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "error: mcp does not accept positional arguments")
+		fs.Usage()
+		return usageExitCode
+	}
+
+	level := slog.LevelInfo
+	if *verbose {
+		level = slog.LevelDebug
+	}
+	logger := deps.Logger
+	if logger == nil {
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+
+	stdin := deps.Stdin
+	if stdin == nil {
+		stdin = os.Stdin
+	}
+
+	mcpDeps := mcp.Dependencies{
+		Fetcher:             deps.Fetcher,
+		CommentaryFetcher:   deps.CommentaryFetcher,
+		WordAnalysisFetcher: deps.WordAnalysisFetcher,
+		Timeout:             *timeout,
+	}
+	server := mcp.NewServer(mcpDeps, logger)
+	logger.Debug("mcp server starting")
+	if err := server.Serve(ctx, stdin, stdout); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return 0
+		}
+		fmt.Fprintf(stderr, "error: mcp server: %v\n", err)
+		return 1
+	}
+	return 0
 }

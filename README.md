@@ -126,6 +126,58 @@ Fetch original-language word analysis from the FHL `qp.php` API. Each word in th
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Debug logs to stderr. |
 
+### `mcp` — MCP stdio server
+
+Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) stdio server that exposes all four commands (`verse`, `books`, `commentary`, `words`) as MCP tools. Use this to integrate FHL Bible data with AI agents such as Claude Desktop or Claude Code.
+
+```powershell
+.\fhl-bible-go.exe mcp
+```
+
+The server reads newline-delimited JSON-RPC 2.0 from stdin and writes responses to stdout. Debug logs go to stderr.
+
+| Flag | Default | Description |
+|---|---|---|
+| `--timeout` | `15s` | Per-request timeout for each tool call. |
+| `--verbose` | false | Debug logs to stderr. |
+
+#### Claude Desktop integration
+
+Add to your `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "fhl-bible": {
+      "command": "fhl-bible-go",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+On Windows, use the full path to the executable:
+
+```json
+{
+  "mcpServers": {
+    "fhl-bible": {
+      "command": "C:\\path\\to\\fhl-bible-go.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+#### Available MCP tools
+
+| Tool | Description |
+|---|---|
+| `verse` | Fetch Bible verses. Args: `book` (int), `chapter` (int), `verse`? (string), `version`? (string), `simplified`? (bool), `strong`? (bool) |
+| `books` | List all 66 books. No required args. |
+| `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `simplified`? (bool) |
+| `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
+
 ## Exit codes
 
 | Code | Meaning |
