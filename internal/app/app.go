@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/cwchiu/fhl-bible-go/internal/fhl"
@@ -370,15 +373,25 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: fhl-bible-go mcp [flags]")
 		fmt.Fprintln(stderr)
-		fmt.Fprintln(stderr, "Start an MCP (Model Context Protocol) stdio server.")
-		fmt.Fprintln(stderr, "Reads JSON-RPC 2.0 messages from stdin, writes responses to stdout.")
-		fmt.Fprintln(stderr, "Exposes verse, books, commentary, and words as MCP tools.")
+		fmt.Fprintln(stderr, "Start an MCP (Model Context Protocol) server.")
+		fmt.Fprintln(stderr, "  stdio  — reads JSON-RPC from stdin, writes to stdout (default)")
+		fmt.Fprintln(stderr, "  http   — HTTP+SSE server; GET /sse for events, POST /message for requests")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Environment variables (flags take precedence):")
+		fmt.Fprintln(stderr, "  FHL_MCP_PROTOCOL  stdio|http")
+		fmt.Fprintln(stderr, "  FHL_MCP_HOST      listen host (http only)")
+		fmt.Fprintln(stderr, "  FHL_MCP_PORT      listen port (http only)")
+		fmt.Fprintln(stderr, "  FHL_MCP_TIMEOUT   per-request timeout (e.g. 15s)")
+		fmt.Fprintln(stderr, "  FHL_MCP_VERBOSE   true|false")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Flags:")
 		fs.PrintDefaults()
 	}
-	timeout := fs.Duration("timeout", 15*time.Second, "Per-request timeout")
-	verbose := fs.Bool("verbose", false, "Write debug logs to stderr")
+	protocol := fs.String("protocol", envStr("FHL_MCP_PROTOCOL", "stdio"), "Transport: stdio or http")
+	host := fs.String("host", envStr("FHL_MCP_HOST", "0.0.0.0"), "Listen host for http transport (env: FHL_MCP_HOST)")
+	port := fs.String("port", envStr("FHL_MCP_PORT", "10000"), "Listen port for http transport (env: FHL_MCP_PORT)")
+	timeout := fs.Duration("timeout", envDuration("FHL_MCP_TIMEOUT", 15*time.Second), "Per-request timeout (env: FHL_MCP_TIMEOUT)")
+	verbose := fs.Bool("verbose", envBool("FHL_MCP_VERBOSE", false), "Debug logs to stderr (env: FHL_MCP_VERBOSE)")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -401,11 +414,6 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 	}
 
-	stdin := deps.Stdin
-	if stdin == nil {
-		stdin = os.Stdin
-	}
-
 	mcpDeps := mcp.Dependencies{
 		Fetcher:             deps.Fetcher,
 		CommentaryFetcher:   deps.CommentaryFetcher,
@@ -413,13 +421,66 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		Timeout:             *timeout,
 	}
 	server := mcp.NewServer(mcpDeps, logger)
-	logger.Debug("mcp server starting")
-	if err := server.Serve(ctx, stdin, stdout); err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return 0
+
+	switch strings.ToLower(*protocol) {
+	case "stdio":
+		stdin := deps.Stdin
+		if stdin == nil {
+			stdin = os.Stdin
 		}
-		fmt.Fprintf(stderr, "error: mcp server: %v\n", err)
-		return 1
+		if err := server.Serve(ctx, stdin, stdout); err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return 0
+			}
+			fmt.Fprintf(stderr, "error: mcp server: %v\n", err)
+			return 1
+		}
+	case "http":
+		addr := net.JoinHostPort(*host, *port)
+		if err := server.ServeHTTP(ctx, addr); err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return 0
+			}
+			fmt.Fprintf(stderr, "error: mcp http server: %v\n", err)
+			return 1
+		}
+	default:
+		fmt.Fprintf(stderr, "error: unsupported protocol %q (use stdio or http)\n", *protocol)
+		return usageExitCode
 	}
 	return 0
+}
+
+// envStr returns the value of the named environment variable, or def if unset/empty.
+func envStr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
+}
+
+// envBool parses a boolean environment variable; returns def on parse error or if unset.
+func envBool(name string, def bool) bool {
+	v := os.Getenv(name)
+	if v == "" {
+		return def
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return def
+	}
+	return b
+}
+
+// envDuration parses a duration environment variable; returns def on parse error or if unset.
+func envDuration(name string, def time.Duration) time.Duration {
+	v := os.Getenv(name)
+	if v == "" {
+		return def
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return def
+	}
+	return d
 }

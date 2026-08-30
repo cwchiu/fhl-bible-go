@@ -126,22 +126,35 @@ Fetch original-language word analysis from the FHL `qp.php` API. Each word in th
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Debug logs to stderr. |
 
-### `mcp` — MCP stdio server
+### `mcp` — MCP stdio/http server
 
-Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) stdio server that exposes all four commands (`verse`, `books`, `commentary`, `words`) as MCP tools. Use this to integrate FHL Bible data with AI agents such as Claude Desktop or Claude Code.
+Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all four commands (`verse`, `books`, `commentary`, `words`) as MCP tools. Supports two transports:
+
+- **stdio** (default) — reads JSON-RPC 2.0 from stdin, writes responses to stdout; ideal for Claude Desktop / Claude Code
+- **http** — HTTP+SSE server; clients connect via `GET /sse` for events and `POST /message?sessionId=<id>` for requests
 
 ```powershell
+# stdio mode (default)
 .\fhl-bible-go.exe mcp
+
+# HTTP+SSE mode
+.\fhl-bible-go.exe mcp --protocol http --host 0.0.0.0 --port 10000
+
+# With debug logging
+.\fhl-bible-go.exe mcp --protocol http --verbose
 ```
 
-The server reads newline-delimited JSON-RPC 2.0 from stdin and writes responses to stdout. Debug logs go to stderr.
+| Flag | Default | Env var | Description |
+|---|---|---|---|
+| `--protocol` | `stdio` | `FHL_MCP_PROTOCOL` | Transport: `stdio` or `http` |
+| `--host` | `0.0.0.0` | `FHL_MCP_HOST` | Listen host (http only) |
+| `--port` | `10000` | `FHL_MCP_PORT` | Listen port (http only) |
+| `--timeout` | `15s` | `FHL_MCP_TIMEOUT` | Per-request tool call timeout |
+| `--verbose` | `false` | `FHL_MCP_VERBOSE` | Debug logs to stderr (Info level always active) |
 
-| Flag | Default | Description |
-|---|---|---|
-| `--timeout` | `15s` | Per-request timeout for each tool call. |
-| `--verbose` | false | Debug logs to stderr. |
+Environment variables set defaults; CLI flags override them.
 
-#### Claude Desktop integration
+#### Claude Desktop integration (stdio)
 
 Add to your `claude_desktop_config.json`:
 
@@ -156,7 +169,7 @@ Add to your `claude_desktop_config.json`:
 }
 ```
 
-On Windows, use the full path to the executable:
+On Windows, use the full path:
 
 ```json
 {
@@ -168,6 +181,21 @@ On Windows, use the full path to the executable:
   }
 }
 ```
+
+#### HTTP+SSE integration
+
+```json
+{
+  "mcpServers": {
+    "fhl-bible": {
+      "command": "fhl-bible-go",
+      "args": ["mcp", "--protocol", "http", "--port", "10000"]
+    }
+  }
+}
+```
+
+Or run the server independently and point your client at `http://localhost:10000/sse`.
 
 #### Available MCP tools
 

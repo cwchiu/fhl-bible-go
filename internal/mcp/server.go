@@ -3,10 +3,15 @@ package mcp
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"sync"
+	"time"
 )
 
 const (
@@ -60,6 +65,7 @@ func NewServer(deps Dependencies, logger *slog.Logger) *Server {
 // Serve reads newline-delimited JSON-RPC messages from in and writes responses
 // to out until in returns EOF or ctx is cancelled.
 func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
+	s.logger.Info("mcp stdio server started")
 	scanner := bufio.NewScanner(in)
 	// 1 MiB buffer for incoming messages.
 	scanner.Buffer(make([]byte, 1<<20), 1<<20)
@@ -160,10 +166,207 @@ func (s *Server) handleToolsCall(ctx context.Context, raw json.RawMessage) rpcRe
 		return rpcResponse{Error: &rpcError{Code: codeInvalidParams, Message: err.Error()}}
 	}
 
+	s.logger.Info("mcp tools/call", "tool", p.Name)
 	content, isError := s.tools.call(ctx, p.Name, p.Arguments)
+	if isError {
+		s.logger.Info("mcp tools/call error", "tool", p.Name, "text", content[0].Text)
+	}
 	result := map[string]any{"content": content}
 	if isError {
 		result["isError"] = true
 	}
 	return rpcResponse{Result: result}
+}
+
+// ---------------------------------------------------------------------------
+// HTTP+SSE transport
+// ---------------------------------------------------------------------------
+
+// session represents an active SSE client connection.
+type session struct {
+	id   string
+	ch   chan []byte
+	done chan struct{}
+}
+
+// sessionMap manages active SSE sessions thread-safely.
+type sessionMap struct {
+	mu       sync.Mutex
+	sessions map[string]*session
+}
+
+func (sm *sessionMap) create() *session {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	id := fmt.Sprintf("%x", b)
+	sess := &session{
+		id:   id,
+		ch:   make(chan []byte, 32),
+		done: make(chan struct{}),
+	}
+	sm.mu.Lock()
+	if sm.sessions == nil {
+		sm.sessions = make(map[string]*session)
+	}
+	sm.sessions[id] = sess
+	sm.mu.Unlock()
+	return sess
+}
+
+func (sm *sessionMap) get(id string) *session {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	return sm.sessions[id]
+}
+
+func (sm *sessionMap) remove(sess *session) {
+	sm.mu.Lock()
+	delete(sm.sessions, sess.id)
+	sm.mu.Unlock()
+	close(sess.done)
+}
+
+// ServeHTTP starts an HTTP+SSE MCP server listening on addr (host:port).
+// Clients connect via GET /sse to receive SSE events and POST to
+// /message?sessionId=<id> to send JSON-RPC requests.
+func (s *Server) ServeHTTP(ctx context.Context, addr string) error {
+	srv := &http.Server{
+		Addr:        addr,
+		Handler:     s.NewHTTPHandler(ctx),
+		ReadTimeout: 30 * time.Second,
+		// WriteTimeout intentionally 0: SSE connections are long-lived.
+		IdleTimeout: 60 * time.Second,
+	}
+
+	go func() {
+		<-ctx.Done()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutCtx)
+	}()
+
+	s.logger.Info("mcp http server listening", "addr", addr, "transport", "http+sse")
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("mcp http server: %w", err)
+	}
+	return nil
+}
+
+// NewHTTPHandler returns an http.Handler for the HTTP+SSE MCP transport.
+// Use this for embedding in existing servers or for testing with httptest.
+func (s *Server) NewHTTPHandler(ctx context.Context) http.Handler {
+	sessions := &sessionMap{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/sse", s.handleSSE(ctx, sessions))
+	mux.HandleFunc("/message", s.handleMessage(ctx, sessions))
+	return mux
+}
+
+func (s *Server) handleSSE(ctx context.Context, sessions *sessionMap) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+			return
+		}
+
+		sess := sessions.create()
+		s.logger.Info("mcp sse connected", "session", sess.id, "remote", r.RemoteAddr)
+		defer func() {
+			sessions.remove(sess)
+			s.logger.Info("mcp sse disconnected", "session", sess.id)
+		}()
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Connection", "keep-alive")
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+
+		// Tell the client which URL to POST requests to.
+		fmt.Fprintf(w, "event: endpoint\ndata: /message?sessionId=%s\n\n", sess.id)
+		flusher.Flush()
+
+		for {
+			select {
+			case msg := <-sess.ch:
+				fmt.Fprintf(w, "event: message\ndata: %s\n\n", msg)
+				flusher.Flush()
+			case <-sess.done:
+				return
+			case <-r.Context().Done():
+				return
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
+}
+
+func (s *Server) handleMessage(ctx context.Context, sessions *sessionMap) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		sessionID := r.URL.Query().Get("sessionId")
+		sess := sessions.get(sessionID)
+		if sess == nil {
+			s.logger.Info("mcp unknown session", "session", sessionID)
+			http.Error(w, "session not found", http.StatusNotFound)
+			return
+		}
+
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			http.Error(w, "read error", http.StatusBadRequest)
+			return
+		}
+
+		var req rpcRequest
+		if err := json.Unmarshal(body, &req); err != nil {
+			s.logger.Debug("mcp http parse error", "err", err, "session", sessionID)
+			resp := rpcResponse{
+				JSONRPC: "2.0",
+				ID:      json.RawMessage(`null`),
+				Error:   &rpcError{Code: codeParseError, Message: err.Error()},
+			}
+			data, _ := json.Marshal(resp)
+			sendToSession(sess, data, ctx)
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+
+		// Notifications (no id) must not produce a response.
+		if len(req.ID) == 0 {
+			s.logger.Debug("mcp http notification", "method", req.Method, "session", sessionID)
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
+
+		s.logger.Debug("mcp http request", "method", req.Method, "session", sessionID)
+
+		// Dispatch asynchronously so the POST returns immediately.
+		go func() {
+			resp := s.dispatch(ctx, &req)
+			resp.JSONRPC = "2.0"
+			resp.ID = req.ID
+			data, err := json.Marshal(resp)
+			if err != nil {
+				s.logger.Error("mcp marshal response", "err", err)
+				return
+			}
+			sendToSession(sess, data, ctx)
+		}()
+
+		w.WriteHeader(http.StatusAccepted)
+	}
+}
+
+func sendToSession(sess *session, data []byte, ctx context.Context) {
+	select {
+	case sess.ch <- data:
+	case <-sess.done:
+	case <-ctx.Done():
+	}
 }

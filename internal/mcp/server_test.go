@@ -1,10 +1,13 @@
 package mcp_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -229,6 +232,179 @@ func TestServe_ParseError(t *testing.T) {
 	if int(errObj["code"].(float64)) != -32700 {
 		t.Errorf("want -32700 parse error, got %v", errObj["code"])
 	}
+}
+
+// ---------------------------------------------------------------------------
+// HTTP+SSE transport tests
+// ---------------------------------------------------------------------------
+
+func TestServeHTTP_Initialize(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	server := newTestServer(mcp.Dependencies{Timeout: 5 * time.Second})
+	ts := httptest.NewServer(server.NewHTTPHandler(ctx))
+	t.Cleanup(func() { cancel(); ts.CloseClientConnections(); ts.Close() })
+
+	sessionID, sseEvents := connectSSE(t, ts.URL+"/sse")
+
+	resp := postMessage(t, ts.URL+"/message?sessionId="+sessionID,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST /message status = %d, want 202", resp.StatusCode)
+	}
+
+	msg := waitSSEMessage(t, sseEvents, 2*time.Second)
+	var result map[string]any
+	if err := json.Unmarshal([]byte(msg), &result); err != nil {
+		t.Fatalf("unmarshal: %v\nraw: %s", err, msg)
+	}
+	res, _ := result["result"].(map[string]any)
+	if v, _ := res["protocolVersion"].(string); v != "2024-11-05" {
+		t.Errorf("protocolVersion = %q, want 2024-11-05", v)
+	}
+}
+
+func TestServeHTTP_ToolsList(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	server := newTestServer(mcp.Dependencies{Timeout: 5 * time.Second})
+	ts := httptest.NewServer(server.NewHTTPHandler(ctx))
+	t.Cleanup(func() { cancel(); ts.CloseClientConnections(); ts.Close() })
+
+	sessionID, sseEvents := connectSSE(t, ts.URL+"/sse")
+
+	postMessage(t, ts.URL+"/message?sessionId="+sessionID,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`).Body.Close()
+
+	msg := waitSSEMessage(t, sseEvents, 2*time.Second)
+	var result map[string]any
+	json.Unmarshal([]byte(msg), &result)
+	res, _ := result["result"].(map[string]any)
+	tools, _ := res["tools"].([]any)
+	if len(tools) != 4 {
+		t.Errorf("want 4 tools, got %d", len(tools))
+	}
+}
+
+func TestServeHTTP_UnknownSession(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	server := newTestServer(mcp.Dependencies{})
+	ts := httptest.NewServer(server.NewHTTPHandler(ctx))
+	t.Cleanup(func() { cancel(); ts.CloseClientConnections(); ts.Close() })
+
+	resp := postMessage(t, ts.URL+"/message?sessionId=nosuchsession",
+		`{"jsonrpc":"2.0","id":1,"method":"ping"}`)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("want 404 for unknown session, got %d", resp.StatusCode)
+	}
+}
+
+func TestServeHTTP_Notification_NoSSEMessage(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	server := newTestServer(mcp.Dependencies{})
+	ts := httptest.NewServer(server.NewHTTPHandler(ctx))
+	t.Cleanup(func() { cancel(); ts.CloseClientConnections(); ts.Close() })
+
+	sessionID, sseEvents := connectSSE(t, ts.URL+"/sse")
+
+	// Send notification (no id) — server must not push an SSE message.
+	postMessage(t, ts.URL+"/message?sessionId="+sessionID,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`).Body.Close()
+
+	// Send a real request; we should receive exactly one SSE message (the ping).
+	postMessage(t, ts.URL+"/message?sessionId="+sessionID,
+		`{"jsonrpc":"2.0","id":1,"method":"ping"}`).Body.Close()
+
+	msg := waitSSEMessage(t, sseEvents, 2*time.Second)
+	var result map[string]any
+	json.Unmarshal([]byte(msg), &result)
+	if result["error"] != nil {
+		t.Errorf("unexpected error in ping response: %v", result["error"])
+	}
+
+	// No second message should arrive within a short window.
+	select {
+	case extra := <-sseEvents:
+		t.Errorf("unexpected second SSE message: %s", extra)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// ---------------------------------------------------------------------------
+// HTTP test helpers
+// ---------------------------------------------------------------------------
+
+// connectSSE opens an SSE connection and returns (sessionID, message channel).
+func connectSSE(t *testing.T, url string) (string, <-chan string) {
+	t.Helper()
+	resp, err := http.Get(url) //nolint:noctx
+	if err != nil {
+		t.Fatalf("GET /sse: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		t.Fatalf("GET /sse status = %d", resp.StatusCode)
+	}
+
+	ch := make(chan string, 16)
+
+	// Read the first event: endpoint (contains the session ID).
+	scanner := bufio.NewScanner(resp.Body)
+	var sessionID string
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.HasPrefix(line, "data: /message?sessionId=") {
+			sessionID = strings.TrimPrefix(line, "data: /message?sessionId=")
+			break
+		}
+	}
+	if sessionID == "" {
+		resp.Body.Close()
+		t.Fatal("did not receive endpoint event from SSE")
+	}
+
+	// Continue reading SSE messages in background.
+	t.Cleanup(func() { resp.Body.Close() })
+	go func() {
+		defer close(ch)
+		var dataLines []string
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.HasPrefix(line, "data: ") {
+				dataLines = append(dataLines, strings.TrimPrefix(line, "data: "))
+			} else if line == "" && len(dataLines) > 0 {
+				ch <- strings.Join(dataLines, "\n")
+				dataLines = nil
+			}
+		}
+	}()
+
+	return sessionID, ch
+}
+
+// postMessage sends a JSON-RPC POST request and returns the response.
+func postMessage(t *testing.T, url, body string) *http.Response {
+	t.Helper()
+	resp, err := http.Post(url, "application/json", strings.NewReader(body)) //nolint:noctx
+	if err != nil {
+		t.Fatalf("POST %s: %v", url, err)
+	}
+	return resp
+}
+
+// waitSSEMessage waits up to timeout for the next message from the SSE channel.
+func waitSSEMessage(t *testing.T, ch <-chan string, timeout time.Duration) string {
+	t.Helper()
+	select {
+	case msg, ok := <-ch:
+		if !ok {
+			t.Fatal("SSE channel closed before message received")
+		}
+		return msg
+	case <-time.After(timeout):
+		t.Fatal("timed out waiting for SSE message")
+	}
+	return ""
 }
 
 func min(a, b int) int {
