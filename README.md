@@ -8,6 +8,15 @@ A modern Go 1.27 CLI for retrieving Bible verses and commentaries from the [FHL 
 go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 ```
 
+Precompiled archives are also attached to each
+[GitHub Release](https://github.com/cwchiu/fhl-bible-go/releases):
+
+| OS | Architectures | Archive |
+|---|---|---|
+| Windows | amd64, arm64 | `.zip` |
+| Linux | amd64, arm64 | `.tar.gz` |
+| macOS | amd64, arm64 | `.tar.gz` |
+
 ## Commands
 
 ### `verse` — fetch Bible verses
@@ -246,6 +255,49 @@ docker run --rm -p 10000:10000 ghcr.io/cwchiu/fhl-bible-go:latest \
 | **Cache** | GitHub Actions cache (`type=gha`) for faster rebuilds |
 
 A push is blocked if any test fails — the `build-push` job depends on `test`.
+
+## Releases
+
+Pushing a tag matching `v*` runs `.github/workflows/release.yml`. The workflow
+tests the project and creates a GitHub Release containing the precompiled
+archives, `checksums.txt`, and its detached signature `checksums.txt.sig`.
+The existing Docker workflow also publishes versioned container images for the
+same tag.
+
+Configure these repository secrets before creating a release:
+
+| Secret | Value |
+|---|---|
+| `GPG_PRIVATE_KEY` | ASCII-armored private signing key |
+| `GPG_PASSPHRASE` | Passphrase for the private key |
+
+Create and push a release tag:
+
+```bash
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+Import the trusted public key through a separate trusted channel, then verify
+the checksum manifest before checking an archive:
+
+```bash
+gpg --verify checksums.txt.sig checksums.txt
+
+# Linux: verifies any listed archives present in the current directory
+sha256sum --ignore-missing --check checksums.txt
+
+# macOS: replace the filename with the downloaded archive
+grep "fhl-bible-go_1.2.3_darwin_arm64.tar.gz" checksums.txt | shasum -a 256 --check
+```
+
+On Windows PowerShell, compare the downloaded archive hash with its line in
+`checksums.txt`:
+
+```powershell
+(Get-FileHash .\fhl-bible-go_1.2.3_windows_amd64.zip -Algorithm SHA256).Hash.ToLower()
+Select-String "fhl-bible-go_1.2.3_windows_amd64.zip" .\checksums.txt
+```
 
 ## Exit codes
 
