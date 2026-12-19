@@ -464,3 +464,122 @@ func TestRun_WordsHelp(t *testing.T) {
 		t.Errorf("want exit 0 for words --help, got %d", code)
 	}
 }
+
+// --- search tests ---
+
+type fakeSearchFetcher struct {
+	response fhl.SEResponse
+	err      error
+	gotQuery fhl.SEQuery
+}
+
+func (f *fakeSearchFetcher) FetchSearch(_ context.Context, q fhl.SEQuery) (fhl.SEResponse, error) {
+	f.gotQuery = q
+	return f.response, f.err
+}
+
+func searchDeps() Dependencies {
+	return Dependencies{
+		SearchFetcher: &fakeSearchFetcher{
+			response: fhl.SEResponse{
+				Status: "success", Orig: "0", Key: "愛", RecordCount: 1,
+				Records: []fhl.SearchRec{
+					{ID: 23210, Chinese: "太", English: "Matt", Chapter: 3, Verse: 17, BibleText: "這是我的愛子"},
+				},
+			},
+		},
+	}
+}
+
+func TestRun_SearchSuccess_Text(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"search", "--query", "愛"},
+		&stdout, &stderr, searchDeps(),
+	)
+	if code != 0 {
+		t.Errorf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "太 3:17 這是我的愛子") {
+		t.Errorf("want verse line in output, got: %q", stdout.String())
+	}
+}
+
+func TestRun_SearchSuccess_JSON(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"search", "--query", "愛", "--output", "json"},
+		&stdout, &stderr, searchDeps(),
+	)
+	if code != 0 {
+		t.Errorf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if !strings.HasPrefix(strings.TrimSpace(stdout.String()), "{") {
+		t.Errorf("want JSON object in stdout, got: %q", stdout.String())
+	}
+}
+
+func TestRun_SearchDefaultsAndBookRange(t *testing.T) {
+	fake := &fakeSearchFetcher{response: fhl.SEResponse{Status: "success", Orig: "1", RecordCount: 0, Records: []fhl.SearchRec{}}}
+	code := Run(context.Background(),
+		[]string{"search", "--query", "26", "--orig", "greek", "--from-book", "40", "--to-book", "66"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{SearchFetcher: fake},
+	)
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d", code)
+	}
+	q := fake.gotQuery
+	if q.Version != "unv" || q.Limit != 100 || q.Orig != fhl.SearchGreek ||
+		q.Range != fhl.SearchRangeBooks || q.RangeFrom != 40 || q.RangeTo != 66 {
+		t.Errorf("unexpected query: %+v", q)
+	}
+}
+
+func TestRun_SearchUsageErrors(t *testing.T) {
+	tests := [][]string{
+		{"search"}, // missing --query
+		{"search", "--query", ""},
+		{"search", "--query", "愛", "--orig", "latin"},
+		{"search", "--query", "agape", "--orig", "greek"},
+		{"search", "--query", "愛", "--range", "middle"},
+		{"search", "--query", "愛", "--from-book", "40"},                                     // missing --to-book
+		{"search", "--query", "愛", "--to-book", "66"},                                       // missing --from-book
+		{"search", "--query", "愛", "--range", "nt", "--from-book", "40", "--to-book", "66"}, // conflict
+		{"search", "--query", "愛", "--from-book", "66", "--to-book", "40"},                  // reversed
+		{"search", "--query", "愛", "--count-only", "--index-only"},
+		{"search", "--query", "愛", "--limit", "-1"},
+		{"search", "--query", "愛", "--output", "xml"},
+		{"search", "--query", "愛", "extra"},
+	}
+	for _, args := range tests {
+		code := Run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}, searchDeps())
+		if code != usageExitCode {
+			t.Errorf("args %v: want exit %d, got %d", args, usageExitCode, code)
+		}
+	}
+}
+
+func TestRun_SearchFetchError(t *testing.T) {
+	deps := Dependencies{SearchFetcher: &fakeSearchFetcher{err: errors.New("network error")}}
+	code := Run(context.Background(),
+		[]string{"search", "--query", "愛"},
+		&bytes.Buffer{}, &bytes.Buffer{}, deps,
+	)
+	if code != 1 {
+		t.Errorf("want exit 1 for fetch error, got %d", code)
+	}
+}
+
+func TestRun_SearchHelp(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"search", "--help"},
+		&stdout, &stderr, Dependencies{},
+	)
+	if code != 0 {
+		t.Errorf("want exit 0 for search --help, got %d", code)
+	}
+	if !strings.Contains(stderr.String(), "--query") {
+		t.Errorf("help must list --query flag, got: %q", stderr.String())
+	}
+}
