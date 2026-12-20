@@ -114,15 +114,15 @@ func TestServe_ToolsList(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected tools array")
 	}
-	if len(tools) != 8 {
-		t.Errorf("want 8 tools, got %d", len(tools))
+	if len(tools) != 9 {
+		t.Errorf("want 9 tools, got %d", len(tools))
 	}
 	names := make([]string, len(tools))
 	for i, tt := range tools {
 		m := tt.(map[string]any)
 		names[i] = m["name"].(string)
 	}
-	want := []string{"verse", "books", "commentary", "words", "search", "dict", "versions", "commentary_search"}
+	want := []string{"verse", "books", "commentary", "words", "search", "dict", "versions", "commentary_search", "topic"}
 	for _, w := range want {
 		found := false
 		for _, n := range names {
@@ -278,8 +278,8 @@ func TestStreamable_ToolsList(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 8 {
-		t.Errorf("want 8 tools, got %d", len(tools))
+	if len(tools) != 9 {
+		t.Errorf("want 9 tools, got %d", len(tools))
 	}
 }
 
@@ -399,8 +399,8 @@ func TestServeHTTP_ToolsList(t *testing.T) {
 	json.Unmarshal([]byte(msg), &result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 8 {
-		t.Errorf("want 8 tools, got %d", len(tools))
+	if len(tools) != 9 {
+		t.Errorf("want 9 tools, got %d", len(tools))
 	}
 }
 
@@ -810,6 +810,73 @@ func TestToolsList_VersionEnum(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("tool %q not found", name)
+		}
+	}
+}
+
+type fakeTopicFetcher struct {
+	last fhl.STQuery
+	err  error
+}
+
+func (f *fakeTopicFetcher) FetchTopic(_ context.Context, q fhl.STQuery) (fhl.STResponse, error) {
+	f.last = q
+	if f.err != nil {
+		return fhl.STResponse{}, f.err
+	}
+	return fhl.STResponse{
+		Status: "success", RecordCount: 1,
+		Records: []fhl.TopicRec{
+			{Book: 2, ID: "T0000191", Topic: "信心", Text: " - 是所望之事的實底 #來 11:1|"},
+		},
+	}, nil
+}
+
+func TestServe_ToolsCall_Topic(t *testing.T) {
+	fake := &fakeTopicFetcher{}
+	server := newTestServer(mcp.Dependencies{TopicFetcher: fake, Timeout: 5 * time.Second})
+	msg := `{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"topic","arguments":{"query":"信心"}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected result %v", responses[0])
+	}
+	if fake.last.Book != fhl.TopicTorreyZH || fake.last.Keyword != "信心" {
+		t.Errorf("default book must be torrey-zh, got %+v", fake.last)
+	}
+	content := result["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, `"total": 1`) || !strings.Contains(text, `"limit": 10`) ||
+		!strings.Contains(text, `"topic": "信心"`) {
+		t.Errorf("want JSON page with total/limit/record, got: %q", text)
+	}
+}
+
+func TestServe_ToolsCall_TopicListAndInvalidArgs(t *testing.T) {
+	fake := &fakeTopicFetcher{}
+	server := newTestServer(mcp.Dependencies{TopicFetcher: fake, Timeout: 5 * time.Second})
+	msg := `{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"topic","arguments":{"list":true,"book":"all"}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected list result %v", responses[0])
+	}
+	if !fake.last.List || fake.last.Book != fhl.TopicAll {
+		t.Errorf("unexpected list query: %+v", fake.last)
+	}
+	content := result["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, `"limit": 0`) {
+		t.Errorf("list default limit must be 0 (all), got: %q", text)
+	}
+
+	for _, args := range []string{`{}`, `{"query":"信心","id":191}`, `{"query":"信心","book":"torrey"}`,
+		`{"query":"信心","limit":-1}`, `{"query":"信心","offset":-1}`} {
+		msg := `{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"topic","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] != true {
+			t.Errorf("args %s: want isError result, got %v", args, responses[0])
 		}
 	}
 }

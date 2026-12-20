@@ -21,4 +21,6 @@ var (
 	ErrInvalidCommentarySearchQuery = errors.New("invalid ssc query")
 	ErrInvalidSSCResponse           = errors.New("invalid ssc response")
 	ErrCommentarySearchTooMany      = errors.New("commentary search matched too many records")
+	ErrInvalidTopicQuery            = errors.New("invalid st query")
+	ErrInvalidSTResponse            = errors.New("invalid st response")
 )

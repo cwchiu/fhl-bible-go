@@ -29,6 +29,7 @@ type Dependencies struct {
 	SearchFetcher           fhl.SearchFetcher
 	DictFetcher             fhl.DictFetcher
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
+	TopicFetcher            fhl.TopicFetcher
 	Logger                  *slog.Logger
 	Stdin                   io.Reader // nil falls back to os.Stdin (used by mcp command)
 }
@@ -62,6 +63,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return runCommentarySearch(ctx, args[1:], stdout, stderr, deps)
 	case "versions":
 		return runVersions(args[1:], stdout, stderr)
+	case "topic":
+		return runTopic(ctx, args[1:], stdout, stderr, deps)
 	case "mcp":
 		return runMCP(ctx, args[1:], stdout, stderr, deps)
 	default:
@@ -163,6 +166,7 @@ Commands:
   dict         Fetch original-language dictionary entry from FHL sd.php
   verse        Fetch Bible verses from the FHL qb.php API
   versions     List Bible translation version codes by category
+  topic        Look up topical Bible study entries via FHL st.php
   words        Fetch word analysis for a Bible verse from FHL qp.php
 
 Run "fhl-bible-go <command> --help" for available flags.
@@ -822,6 +826,123 @@ func runCommentarySearch(ctx context.Context, args []string, stdout, stderr io.W
 	return 0
 }
 
+func runTopic(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
+	fs := flag.NewFlagSet("topic", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: fhl-bible-go topic [flags]")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Look up topical Bible study entries via the FHL st.php API (Torrey/Nave).")
+		fmt.Fprintln(stderr, "Pick exactly one mode: --query (keyword substring match), --id (numeric topic ID), or --list (browse the topic index).")
+		fmt.Fprintln(stderr, "By default only torrey-zh (Torrey 中譯) is searched; use --book all to search all four books (torrey-en, naves-en, torrey-zh, naves-zh).")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Flags:")
+		fs.PrintDefaults()
+	}
+
+	queryText := fs.String("query", "", "Keyword matched against topic names (substring)")
+	book := fs.String("book", "torrey-zh", "Topic book: torrey-en, naves-en, torrey-zh, naves-zh, or all (all four books)")
+	id := fs.Int("id", 0, "Numeric topic ID (e.g. 191 for 信心 in torrey-zh)")
+	list := fs.Bool("list", false, "List the topic index of the selected book (default: all entries)")
+	limit := fs.Int("limit", 0, "Maximum records to show (default 10, or all with --list; 0 = all matches)")
+	offset := fs.Int("offset", 0, "Records to skip")
+	indexOnly := fs.Bool("index-only", false, "List id/topic/book only, without outline text")
+	countOnly := fs.Bool("count-only", false, "Print only the total match count")
+	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
+	format := fs.String("output", output.FormatText, "Output format: text or json")
+	timeout := fs.Duration("timeout", 15*time.Second, "Request timeout (e.g. 10s, 1m)")
+	verbose := fs.Bool("verbose", false, "Write debug logs to stderr")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return usageExitCode
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "error: topic does not accept positional arguments")
+		fs.Usage()
+		return usageExitCode
+	}
+	if *format != output.FormatText && *format != output.FormatJSON {
+		fmt.Fprintf(stderr, "error: unsupported output format %q\n", *format)
+		return usageExitCode
+	}
+	if *timeout <= 0 {
+		fmt.Fprintln(stderr, "error: timeout must be positive")
+		return usageExitCode
+	}
+	if *limit < 0 {
+		fmt.Fprintln(stderr, "error: --limit must not be negative (0 = all matches)")
+		return usageExitCode
+	}
+	if *offset < 0 {
+		fmt.Fprintln(stderr, "error: --offset must not be negative")
+		return usageExitCode
+	}
+	bookID, ok := fhl.ParseTopicBook(*book)
+	if !ok {
+		fmt.Fprintf(stderr, "error: unknown --book %q (use torrey-en, naves-en, torrey-zh, naves-zh, or all)\n", *book)
+		return usageExitCode
+	}
+	// Default limit: 10 for keyword/id results (outline text is long),
+	// all entries for --list (topic names only). An explicit --limit wins.
+	effectiveLimit := *limit
+	limitSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "limit" {
+			limitSet = true
+		}
+	})
+	if !limitSet && !*list {
+		effectiveLimit = 10
+	}
+
+	query := fhl.STQuery{
+		Book:       bookID,
+		ID:         *id,
+		Keyword:    *queryText,
+		List:       *list,
+		CountOnly:  *countOnly,
+		Simplified: *simplified,
+	}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v (pick exactly one of --query, --id, --list)\n", err)
+		return usageExitCode
+	}
+
+	logger := deps.Logger
+	if logger == nil {
+		level := slog.LevelInfo
+		if *verbose {
+			level = slog.LevelDebug
+		}
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+
+	fetcher := deps.TopicFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewTopicClient(nil)
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, *timeout)
+	defer cancel()
+
+	logger.Debug("querying FHL st topics", "book", *book, "keyword", query.Keyword, "id", query.ID, "list", query.List)
+
+	response, err := fetcher.FetchTopic(reqCtx, query)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	page := output.NewTopicPage(response, effectiveLimit, *offset, *indexOnly)
+	if err := output.RenderTopic(stdout, *format, page, *indexOnly, *countOnly); err != nil {
+		fmt.Fprintf(stderr, "error: render output: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
 func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -877,6 +998,7 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		SearchFetcher:           deps.SearchFetcher,
 		DictFetcher:             deps.DictFetcher,
 		CommentarySearchFetcher: deps.CommentarySearchFetcher,
+		TopicFetcher:            deps.TopicFetcher,
 		Timeout:                 *timeout,
 	}
 	server := mcp.NewServer(mcpDeps, logger)
