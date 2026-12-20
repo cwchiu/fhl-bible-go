@@ -110,15 +110,15 @@ func TestServe_ToolsList(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected tools array")
 	}
-	if len(tools) != 7 {
-		t.Errorf("want 7 tools, got %d", len(tools))
+	if len(tools) != 8 {
+		t.Errorf("want 8 tools, got %d", len(tools))
 	}
 	names := make([]string, len(tools))
 	for i, tt := range tools {
 		m := tt.(map[string]any)
 		names[i] = m["name"].(string)
 	}
-	want := []string{"verse", "books", "commentary", "words", "search", "dict", "commentary_search"}
+	want := []string{"verse", "books", "commentary", "words", "search", "dict", "versions", "commentary_search"}
 	for _, w := range want {
 		found := false
 		for _, n := range names {
@@ -274,8 +274,8 @@ func TestStreamable_ToolsList(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 7 {
-		t.Errorf("want 7 tools, got %d", len(tools))
+	if len(tools) != 8 {
+		t.Errorf("want 8 tools, got %d", len(tools))
 	}
 }
 
@@ -395,8 +395,8 @@ func TestServeHTTP_ToolsList(t *testing.T) {
 	json.Unmarshal([]byte(msg), &result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 7 {
-		t.Errorf("want 7 tools, got %d", len(tools))
+	if len(tools) != 8 {
+		t.Errorf("want 8 tools, got %d", len(tools))
 	}
 }
 
@@ -762,6 +762,50 @@ func TestServe_ToolsCall_CommentarySearchInvalidArgs(t *testing.T) {
 		result, ok := responses[0]["result"].(map[string]any)
 		if !ok || result["isError"] != true {
 			t.Errorf("args %s: want isError result, got %v", args, responses[0])
+		}
+	}
+}
+
+func TestServe_ToolsCall_Versions(t *testing.T) {
+	server := newTestServer(mcp.Dependencies{Timeout: 5 * time.Second})
+	msg := `{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"versions","arguments":{"category":"原文"}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected result %v", responses[0])
+	}
+	content := result["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, `"code": "bhs"`) || !strings.Contains(text, `"code": "org"`) {
+		t.Errorf("want bhs and org in 原文 JSON, got: %q", text)
+	}
+}
+
+func TestToolsList_VersionEnum(t *testing.T) {
+	server := newTestServer(mcp.Dependencies{})
+	responses := runMessages(t, server, `{"jsonrpc":"2.0","id":12,"method":"tools/list"}`)
+	result := responses[0]["result"].(map[string]any)
+	tools := result["tools"].([]any)
+	for _, name := range []string{"verse", "search"} {
+		found := false
+		for _, tt := range tools {
+			m := tt.(map[string]any)
+			if m["name"] != name {
+				continue
+			}
+			found = true
+			props := m["inputSchema"].(map[string]any)["properties"].(map[string]any)
+			enum := props["version"].(map[string]any)["enum"].([]any)
+			codes := map[string]bool{}
+			for _, e := range enum {
+				codes[e.(string)] = true
+			}
+			if !codes["niv2011"] || !codes["org"] {
+				t.Errorf("%s version enum missing niv2011/org (len %d)", name, len(enum))
+			}
+		}
+		if !found {
+			t.Errorf("tool %q not found", name)
 		}
 	}
 }

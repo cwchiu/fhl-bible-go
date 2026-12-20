@@ -106,7 +106,7 @@ func (ts *toolSet) list() []tool {
 				"properties": map[string]any{
 					"query":      map[string]any{"type": "string", "description": "Search keyword, or a positive Strong's number when orig is greek/hebrew (required)"},
 					"orig":       map[string]any{"type": "string", "description": "Search mode (default keyword)", "enum": []string{"keyword", "greek", "hebrew"}},
-					"version":    map[string]any{"type": "string", "description": "Translation version code (default unv)"},
+					"version":    versionSchema(),
 					"range":      map[string]any{"type": "string", "description": "Search range (default all); conflicts with from_book/to_book", "enum": []string{"all", "nt", "ot"}},
 					"from_book":  map[string]any{"type": "integer", "description": "First book ID 1-66 (must be used with to_book)"},
 					"to_book":    map[string]any{"type": "integer", "description": "Last book ID 1-66 (must be used with from_book)"},
@@ -147,6 +147,16 @@ func (ts *toolSet) list() []tool {
 				"required": []string{"query"},
 			},
 		},
+		{
+			Name:        "versions",
+			Description: "List Bible translation version codes with names and categories (中文譯本, 珍本, 英文, 原文, 台語, 客語, 原住民族語, 外語). Returns JSON. Use the codes as the version argument of verse/search.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"category": map[string]any{"type": "string", "description": "Only list versions in this category", "enum": fhl.VersionCategories()},
+				},
+			},
+		},
 	}
 }
 
@@ -174,6 +184,8 @@ func (ts *toolSet) call(ctx context.Context, name string, args json.RawMessage) 
 		return ts.callDict(reqCtx, args)
 	case "commentary_search":
 		return ts.callCommentarySearch(reqCtx, args)
+	case "versions":
+		return ts.callVersions(args)
 	default:
 		return errorContent(fmt.Sprintf("unknown tool: %q", name)), true
 	}
@@ -548,6 +560,28 @@ func (ts *toolSet) callCommentarySearch(ctx context.Context, raw json.RawMessage
 	page := output.NewCommentarySearchPage(resp, limit, a.Offset)
 	var buf bytes.Buffer
 	if err := output.RenderCommentarySearch(&buf, output.FormatJSON, page); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- versions ---
+
+type versionsArgs struct {
+	Category string `json:"category"`
+}
+
+func (ts *toolSet) callVersions(raw json.RawMessage) ([]textContent, bool) {
+	var a versionsArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	versions, ok := fhl.FilterVersions(a.Category)
+	if !ok {
+		return errorContent(fmt.Sprintf("unknown category %q", a.Category)), true
+	}
+	var buf bytes.Buffer
+	if err := output.RenderVersions(&buf, output.FormatJSON, versions); err != nil {
 		return errorContent("render: " + err.Error()), true
 	}
 	return []textContent{{Type: "text", Text: buf.String()}}, false

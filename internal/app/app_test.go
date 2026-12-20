@@ -161,8 +161,8 @@ func TestRun_VerseHelp(t *testing.T) {
 	if !strings.Contains(help, "unv") || !strings.Contains(help, "和合本") {
 		t.Errorf("want unv/和合本 in help version list, got:\n%s", help)
 	}
-	if !strings.Contains(help, "kjv") || !strings.Contains(help, "KJV") {
-		t.Errorf("want kjv/KJV in help version list, got:\n%s", help)
+	if !strings.Contains(help, "kjv") || !strings.Contains(help, "欽定本") {
+		t.Errorf("want kjv/欽定本 in help version list, got:\n%s", help)
 	}
 }
 
@@ -878,5 +878,42 @@ func TestRun_CommentarySourceInvalidArgs(t *testing.T) {
 		if code != usageExitCode {
 			t.Errorf("%v: want exit %d, got %d", args, usageExitCode, code)
 		}
+	}
+}
+
+func TestRun_Versions_Text(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"versions"}, &stdout, &stderr, Dependencies{})
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{"[中文譯本]", "[英文]", "niv2011", "org"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q", want)
+		}
+	}
+}
+
+func TestRun_Versions_JSONAndCategory(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"versions", "--category", "英文", "--output", "json"}, &stdout, &stderr, Dependencies{})
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, `"code": "niv2011"`) || strings.Contains(out, `"code": "unv"`) {
+		t.Errorf("unexpected filtered JSON: %q", out)
+	}
+}
+
+func TestRun_Versions_BadCategory(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"versions", "--category", "火星文"}, &stdout, &stderr, Dependencies{})
+	if code != usageExitCode {
+		t.Errorf("want exit %d, got %d", usageExitCode, code)
+	}
+	if !strings.Contains(stderr.String(), "中文譯本") {
+		t.Errorf("error should list valid categories, got: %q", stderr.String())
 	}
 }
