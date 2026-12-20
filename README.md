@@ -347,6 +347,15 @@ On Windows, use the full path:
 | `commentary_search` | Search commentary text by keyword (JSON `{total, offset, limit, record}`, locations only). Args: `query` (string, required), `sources`? (int array, default `[3]` = 信望愛站註釋）, `limit`? (int, default 50, max 500, 0 = all), `offset`? (int), `simplified`? (bool) |
 | `versions` | List 94 translation version codes with names/categories as JSON. Args: `category`? (string) |
 
+### `--version` — show program version
+
+```powershell
+.\fhl-bible-go.exe --version
+# fhl-bible-go v0.2.0 (go1.27.0, windows/amd64)
+```
+
+Release builds show the release tag. Intermediate builds never pretend to be a release: PR artifacts and local builds show `dev (commit <short>, <date>)` (with `, dirty` for uncommitted changes), or `dev (unknown)` when no VCS info is embedded. Note this is the **program** version flag; Bible translation codes are selected with each command's `--version` option where applicable.
+
 ## Docker
 
 Pre-built images are published to the [GitHub Container Registry](https://ghcr.io/cwchiu/fhl-bible-go) via GitHub Actions.

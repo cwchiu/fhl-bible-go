@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/cwchiu/fhl-bible-go/internal/buildinfo"
 	"io"
 	"log/slog"
 	"net"
@@ -19,7 +20,6 @@ const (
 	protocolVersion           = "2024-11-05" // HTTP+SSE (sse transport)
 	streamableProtocolVersion = "2025-03-26" // Streamable HTTP (http transport)
 	serverName                = "fhl-bible-go"
-	serverVersion             = "0.1"
 )
 
 // JSON-RPC 2.0 standard error codes.
@@ -149,7 +149,7 @@ func (s *Server) handleInitialize() rpcResponse {
 		Result: map[string]any{
 			"protocolVersion": protocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": serverName, "version": serverVersion},
+			"serverInfo":      map[string]any{"name": serverName, "version": buildinfo.MCPVersion()},
 		},
 	}
 }
@@ -292,7 +292,7 @@ func (s *Server) handleStreamablePost(ctx context.Context, w http.ResponseWriter
 			Result: map[string]any{
 				"protocolVersion": streamableProtocolVersion,
 				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": serverName, "version": serverVersion},
+				"serverInfo":      map[string]any{"name": serverName, "version": buildinfo.MCPVersion()},
 			},
 		}
 	} else {

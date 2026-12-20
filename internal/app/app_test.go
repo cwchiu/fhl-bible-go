@@ -917,3 +917,17 @@ func TestRun_Versions_BadCategory(t *testing.T) {
 		t.Errorf("error should list valid categories, got: %q", stderr.String())
 	}
 }
+
+func TestRun_VersionFlag(t *testing.T) {
+	for _, arg := range []string{"--version", "-v"} {
+		var stdout, stderr bytes.Buffer
+		code := Run(context.Background(), []string{arg}, &stdout, &stderr, Dependencies{})
+		if code != 0 {
+			t.Errorf("%s: exit code = %d, want 0 (stderr: %s)", arg, code, stderr.String())
+		}
+		out := stdout.String()
+		if !strings.HasPrefix(out, "fhl-bible-go ") || !strings.Contains(out, "go1.") {
+			t.Errorf("%s: unexpected output %q", arg, out)
+		}
+	}
+}

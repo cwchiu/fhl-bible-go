@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cwchiu/fhl-bible-go/internal/buildinfo"
 	"github.com/cwchiu/fhl-bible-go/internal/fhl"
 	"github.com/cwchiu/fhl-bible-go/internal/mcp"
 	"github.com/cwchiu/fhl-bible-go/internal/output"
@@ -39,6 +40,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return usageExitCode
 	}
 	switch args[0] {
+	case "--version", "-v":
+		fmt.Fprintln(stdout, buildinfo.Line())
+		return 0
 	case "help", "-h", "--help":
 		printRootUsage(stdout)
 		return 0
@@ -162,6 +166,7 @@ Commands:
   words        Fetch word analysis for a Bible verse from FHL qp.php
 
 Run "fhl-bible-go <command> --help" for available flags.
+Run "fhl-bible-go --version" (or -v) to show the program version.
 `)
 }
 

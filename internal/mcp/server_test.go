@@ -81,6 +81,10 @@ func TestServe_Initialize(t *testing.T) {
 	if _, ok := result["capabilities"]; !ok {
 		t.Error("missing capabilities in initialize response")
 	}
+	info, _ := result["serverInfo"].(map[string]any)
+	if v, _ := info["version"].(string); v == "" || v == "0.1" {
+		t.Errorf("serverInfo.version = %q, want buildinfo version (not hardcoded 0.1)", v)
+	}
 }
 
 func TestServe_Ping(t *testing.T) {
