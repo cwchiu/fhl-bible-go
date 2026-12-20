@@ -14,6 +14,7 @@ import (
 // CommentaryFetcher retrieves sc.php commentary responses.
 type CommentaryFetcher interface {
 	FetchCommentary(context.Context, SCQuery) (SCResponse, error)
+	FetchCommentarySources(ctx context.Context, simplified bool) (SCValidBookResponse, error)
 }
 
 // CommentaryClient retrieves FHL sc.php commentary using the fixed endpoint.
@@ -97,6 +98,62 @@ func decodeSCResponse(body []byte) (SCResponse, error) {
 			return SCResponse{}, fmt.Errorf("%w: response contains multiple JSON values", ErrInvalidJSON)
 		}
 		return SCResponse{}, fmt.Errorf("%w: trailing response data: %w", ErrInvalidJSON, err)
+	}
+	return result, nil
+}
+
+// FetchCommentarySources retrieves the valid commentary source list
+// (sc.php?validbook=1), decodes, and validates it.
+func (c *CommentaryClient) FetchCommentarySources(ctx context.Context, simplified bool) (SCValidBookResponse, error) {
+	reqURL := validBookURLForEndpoint(c.endpoint, simplified)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL.String(), nil)
+	if err != nil {
+		return SCValidBookResponse{}, fmt.Errorf("create sc validbook request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", userAgent)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return SCValidBookResponse{}, fmt.Errorf("request sc validbook API: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return SCValidBookResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+	}
+	contentTypeErr := requireJSONContentType(resp.Header.Get("Content-Type"))
+
+	body, err := readBounded(resp.Body, c.maxResponseBytes)
+	if err != nil {
+		return SCValidBookResponse{}, err
+	}
+
+	result, err := decodeSCValidBookResponse(body)
+	if err != nil {
+		if contentTypeErr != nil {
+			return SCValidBookResponse{}, fmt.Errorf("%w; %w", contentTypeErr, err)
+		}
+		return SCValidBookResponse{}, err
+	}
+	if err := ValidateSCValidBookResponse(result); err != nil {
+		return SCValidBookResponse{}, err
+	}
+	return result, nil
+}
+
+func decodeSCValidBookResponse(body []byte) (SCValidBookResponse, error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	var result SCValidBookResponse
+	if err := dec.Decode(&result); err != nil {
+		return SCValidBookResponse{}, fmt.Errorf("%w: %w", ErrInvalidJSON, err)
+	}
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return SCValidBookResponse{}, fmt.Errorf("%w: response contains multiple JSON values", ErrInvalidJSON)
+		}
+		return SCValidBookResponse{}, fmt.Errorf("%w: trailing response data: %w", ErrInvalidJSON, err)
 	}
 	return result, nil
 }

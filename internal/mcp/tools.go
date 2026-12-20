@@ -70,16 +70,17 @@ func (ts *toolSet) list() []tool {
 		},
 		{
 			Name:        "commentary",
-			Description: "Fetch Bible commentary for a verse from FHL sc.php. Returns commentary text.",
+			Description: "Fetch Bible commentary for a verse from FHL sc.php. Returns commentary text. Set list_sources=true to list valid commentary source IDs (e.g. 4 = 串珠 cross-references) instead; book/chapter are required unless list_sources is true.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"book":       map[string]any{"type": "integer", "description": "Bible book ID 1-66"},
-					"chapter":    map[string]any{"type": "integer", "description": "Chapter number"},
-					"verse":      map[string]any{"type": "integer", "description": "Verse number (0 = whole chapter section, default 0)"},
-					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+					"book":         map[string]any{"type": "integer", "description": "Bible book ID 1-66 (required unless list_sources)"},
+					"chapter":      map[string]any{"type": "integer", "description": "Chapter number (required unless list_sources)"},
+					"verse":        map[string]any{"type": "integer", "description": "Verse number (0 = whole chapter section, default 0)"},
+					"sources":      map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Commentary source IDs (e.g. [4] for 串珠); omit for the default set"},
+					"list_sources": map[string]any{"type": "boolean", "description": "List valid commentary sources and return; cannot combine with book/chapter/verse/sources"},
+					"simplified":   map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
 				},
-				"required": []string{"book", "chapter"},
 			},
 		},
 		{
@@ -219,10 +220,12 @@ func (ts *toolSet) callBooks() ([]textContent, bool) {
 // --- commentary ---
 
 type commentaryArgs struct {
-	Book       int  `json:"book"`
-	Chapter    int  `json:"chapter"`
-	Verse      int  `json:"verse"`
-	Simplified bool `json:"simplified"`
+	Book        int   `json:"book"`
+	Chapter     int   `json:"chapter"`
+	Verse       int   `json:"verse"`
+	Sources     []int `json:"sources"`
+	ListSources bool  `json:"list_sources"`
+	Simplified  bool  `json:"simplified"`
 }
 
 func (ts *toolSet) callCommentary(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
@@ -230,19 +233,36 @@ func (ts *toolSet) callCommentary(ctx context.Context, raw json.RawMessage) ([]t
 	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
 		return errorContent("invalid arguments: " + err.Error()), true
 	}
+	if a.ListSources && (len(a.Sources) > 0 || a.Book != 0 || a.Chapter != 0 || a.Verse != 0) {
+		return errorContent("list_sources cannot be combined with book, chapter, verse, or sources"), true
+	}
 	query := fhl.SCQuery{
 		Book:       a.Book,
 		Chapter:    a.Chapter,
 		Verse:      a.Verse,
+		Sources:    a.Sources,
 		Simplified: a.Simplified,
 	}
-	if err := query.Validate(); err != nil {
-		return errorContent(err.Error()), true
+	if !a.ListSources {
+		if err := query.Validate(); err != nil {
+			return errorContent(err.Error()), true
+		}
 	}
 
 	fetcher := ts.deps.CommentaryFetcher
 	if fetcher == nil {
 		fetcher = fhl.NewCommentaryClient(nil)
+	}
+	if a.ListSources {
+		sourcesResp, err := fetcher.FetchCommentarySources(ctx, a.Simplified)
+		if err != nil {
+			return errorContent(err.Error()), true
+		}
+		var buf bytes.Buffer
+		if err := output.RenderCommentarySources(&buf, output.FormatJSON, sourcesResp); err != nil {
+			return errorContent("render: " + err.Error()), true
+		}
+		return []textContent{{Type: "text", Text: buf.String()}}, false
 	}
 	resp, err := fetcher.FetchCommentary(ctx, query)
 	if err != nil {

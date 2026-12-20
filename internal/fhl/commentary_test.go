@@ -141,3 +141,70 @@ func TestValidateSCResponse_EmptyComText(t *testing.T) {
 		t.Error("want error for empty com_text")
 	}
 }
+
+func TestSCQuery_SourcesValidateAndURL(t *testing.T) {
+	// Empty sources: no book parameter (regression: default behaviour).
+	u, err := SCQuery{Book: 1, Chapter: 1, Verse: 2}.URL()
+	if err != nil {
+		t.Fatalf("URL: %v", err)
+	}
+	if _, ok := u.Query()["book"]; ok {
+		t.Errorf("book param must be absent without sources: %s", u)
+	}
+
+	u, err = SCQuery{Book: 1, Chapter: 1, Verse: 2, Sources: []int{3, 4}}.URL()
+	if err != nil {
+		t.Fatalf("URL: %v", err)
+	}
+	if got := u.Query().Get("book"); got != "3,4" {
+		t.Errorf("book = %q, want %q", got, "3,4")
+	}
+
+	for _, sources := range [][]int{{0}, {-1}, {4, 4}} {
+		q := SCQuery{Book: 1, Chapter: 1, Sources: sources}
+		if err := q.Validate(); err == nil {
+			t.Errorf("sources %v: want validation error", sources)
+		}
+	}
+}
+
+func TestValidBookURLAndValidate(t *testing.T) {
+	u, err := ValidBookURL(false)
+	if err != nil {
+		t.Fatalf("ValidBookURL: %v", err)
+	}
+	q := u.Query()
+	if q.Get("validbook") != "1" || q.Get("gb") != "0" || len(q) != 2 {
+		t.Errorf("unexpected validbook params %v", q)
+	}
+
+	resp := SCValidBookResponse{
+		RecordCount: 7,
+		Records: []CommentarySource{
+			{ID: 1, Name: "CBOL加插註釋"}, {ID: 2, Name: "parsing 註釋"},
+			{ID: 3, Name: "信望愛站註釋"}, {ID: 4, Name: "串珠"},
+			{ID: 8, Name: "蔡茂堂牧師講道"}, {ID: 9, Name: "盧俊義牧師講道"},
+			{ID: 10, Name: "康來昌牧師講道"},
+		},
+	}
+	if err := ValidateSCValidBookResponse(resp); err != nil {
+		t.Errorf("valid validbook response rejected: %v", err)
+	}
+
+	bad := resp
+	bad.RecordCount = 6
+	if err := ValidateSCValidBookResponse(bad); err == nil {
+		t.Error("want error for record_count mismatch")
+	}
+	bad = resp
+	bad.Status = "fail"
+	if err := ValidateSCValidBookResponse(bad); err == nil {
+		t.Error("want error for fail status")
+	}
+	bad = resp
+	bad.Records = append([]CommentarySource{}, resp.Records...)
+	bad.Records[0].Name = ""
+	if err := ValidateSCValidBookResponse(bad); err == nil {
+		t.Error("want error for empty name")
+	}
+}

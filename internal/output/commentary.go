@@ -23,7 +23,7 @@ func RenderCommentary(writer io.Writer, format string, response fhl.SCResponse) 
 
 func renderCommentaryText(writer io.Writer, response fhl.SCResponse) error {
 	if len(response.Records) == 0 {
-		_, err := fmt.Fprintln(writer, "No commentary found.")
+		_, err := fmt.Fprintln(writer, "No commentary found. Try specifying --verse (e.g. --verse 1); --verse 0 queries the whole-chapter section, which may not exist for this chapter.")
 		return err
 	}
 	for i, rec := range response.Records {
@@ -50,4 +50,29 @@ func renderCommentaryJSON(writer io.Writer, response fhl.SCResponse) error {
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
 	return enc.Encode(response)
+}
+
+// RenderCommentarySources writes a validated sc.php?validbook=1 response
+// (the valid commentary source list) in the requested format.
+func RenderCommentarySources(writer io.Writer, format string, response fhl.SCValidBookResponse) error {
+	switch format {
+	case FormatText:
+		if len(response.Records) == 0 {
+			_, err := fmt.Fprintln(writer, "No commentary sources found.")
+			return err
+		}
+		for _, rec := range response.Records {
+			if _, err := fmt.Fprintf(writer, "%d\t%s\n", rec.ID, rec.Name); err != nil {
+				return err
+			}
+		}
+		return nil
+	case FormatJSON:
+		enc := json.NewEncoder(writer)
+		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false)
+		return enc.Encode(response)
+	default:
+		return fmt.Errorf("unsupported output format %q", format)
+	}
 }
