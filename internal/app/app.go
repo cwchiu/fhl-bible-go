@@ -28,6 +28,7 @@ type Dependencies struct {
 	WordAnalysisFetcher     fhl.WordAnalysisFetcher
 	SearchFetcher           fhl.SearchFetcher
 	DictFetcher             fhl.DictFetcher
+	DictKeywordFetcher      fhl.DictKeywordFetcher
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
 	TopicFetcher            fhl.TopicFetcher
 	Logger                  *slog.Logger
@@ -537,12 +538,15 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		fmt.Fprintln(stderr, "Fetch an original-language dictionary entry from the FHL sd.php API.")
 		fmt.Fprintln(stderr, "The --sn flag is a Strong's number: G26 = New Testament Greek, H26 = Old Testament Hebrew.")
 		fmt.Fprintln(stderr, "The same number exists in both testaments (G26 agape vs H26 Abigail); prefer the G/H prefix.")
+		fmt.Fprintln(stderr, "Alternatively --keyword reverse-looks-up entries by keyword (sdict.php; traditional Chinese or English, no --simplified).")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Flags:")
 		fs.PrintDefaults()
 	}
 
 	sn := fs.String("sn", "", "Strong's number with G/H prefix: G26 (NT Greek) or H26 (OT Hebrew); bare number uses --testament")
+	keyword := fs.String("keyword", "", "Reverse-lookup dictionary entries by keyword (mutually exclusive with --sn; no --simplified)")
+	limit := fs.Int("limit", 50, "Maximum entries per dictionary section for --keyword (0 = all)")
 	testament := fs.String("testament", "nt", "Testament for bare --sn numbers: nt (Greek) or ot (Hebrew)")
 	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
 	format := fs.String("output", output.FormatText, "Output format: text or json")
@@ -582,6 +586,26 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		testamentCode = fhl.DictOT
 	default:
 		fmt.Fprintf(stderr, "error: unsupported testament %q (use nt or ot)\n", *testament)
+		return usageExitCode
+	}
+	if *keyword != "" {
+		if *sn != "" {
+			fmt.Fprintln(stderr, "error: --keyword and --sn are mutually exclusive")
+			return usageExitCode
+		}
+		if *simplified {
+			fmt.Fprintln(stderr, "error: --simplified is not supported with --keyword")
+			return usageExitCode
+		}
+		if *limit < 0 {
+			fmt.Fprintln(stderr, "error: limit must not be negative (0 = all)")
+			return usageExitCode
+		}
+		return runDictKeyword(ctx, *keyword, testamentCode, *limit, *format, *timeout, *verbose, stdout, stderr, deps)
+	}
+	if *sn == "" {
+		fmt.Fprintln(stderr, "error: one of --sn or --keyword is required")
+		fs.Usage()
 		return usageExitCode
 	}
 	refTestament, snNumber, prefixed, err := fhl.ParseStrongRef(*sn)
@@ -632,6 +656,39 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		return 1
 	}
 	if err := output.RenderDict(stdout, *format, response); err != nil {
+		fmt.Fprintf(stderr, "error: render output: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runDictKeyword(ctx context.Context, keyword string, testamentCode, limit int, format string, timeout time.Duration, verbose bool, stdout, stderr io.Writer, deps Dependencies) int {
+	query := fhl.DictKeywordQuery{Testament: testamentCode, Keyword: keyword}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	logger := deps.Logger
+	if logger == nil {
+		level := slog.LevelInfo
+		if verbose {
+			level = slog.LevelDebug
+		}
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+	fetcher := deps.DictKeywordFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewDictKeywordClient(nil)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	logger.Debug("fetching FHL sdict keyword lookup", "testament", query.Testament, "keyword", query.Keyword)
+	response, err := fetcher.FetchDictKeyword(reqCtx, query)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if err := output.RenderDictKeyword(stdout, format, response, limit); err != nil {
 		fmt.Fprintf(stderr, "error: render output: %v\n", err)
 		return 1
 	}
@@ -997,6 +1054,7 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		WordAnalysisFetcher:     deps.WordAnalysisFetcher,
 		SearchFetcher:           deps.SearchFetcher,
 		DictFetcher:             deps.DictFetcher,
+		DictKeywordFetcher:      deps.DictKeywordFetcher,
 		CommentarySearchFetcher: deps.CommentarySearchFetcher,
 		TopicFetcher:            deps.TopicFetcher,
 		Timeout:                 *timeout,
