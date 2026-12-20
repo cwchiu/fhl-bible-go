@@ -110,15 +110,15 @@ func TestServe_ToolsList(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected tools array")
 	}
-	if len(tools) != 6 {
-		t.Errorf("want 6 tools, got %d", len(tools))
+	if len(tools) != 7 {
+		t.Errorf("want 7 tools, got %d", len(tools))
 	}
 	names := make([]string, len(tools))
 	for i, tt := range tools {
 		m := tt.(map[string]any)
 		names[i] = m["name"].(string)
 	}
-	want := []string{"verse", "books", "commentary", "words", "search", "dict"}
+	want := []string{"verse", "books", "commentary", "words", "search", "dict", "commentary_search"}
 	for _, w := range want {
 		found := false
 		for _, n := range names {
@@ -274,8 +274,8 @@ func TestStreamable_ToolsList(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 6 {
-		t.Errorf("want 6 tools, got %d", len(tools))
+	if len(tools) != 7 {
+		t.Errorf("want 7 tools, got %d", len(tools))
 	}
 }
 
@@ -395,8 +395,8 @@ func TestServeHTTP_ToolsList(t *testing.T) {
 	json.Unmarshal([]byte(msg), &result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 6 {
-		t.Errorf("want 6 tools, got %d", len(tools))
+	if len(tools) != 7 {
+		t.Errorf("want 7 tools, got %d", len(tools))
 	}
 }
 
@@ -711,5 +711,57 @@ func TestServe_ToolsCall_CommentaryListSources(t *testing.T) {
 	result, ok = responses[0]["result"].(map[string]any)
 	if !ok || result["isError"] != true {
 		t.Errorf("want isError for conflicting args, got %v", responses[0])
+	}
+}
+
+type fakeCommentarySearchFetcher struct {
+	last fhl.SSCQuery
+	err  error
+}
+
+func (f *fakeCommentarySearchFetcher) FetchCommentarySearch(_ context.Context, q fhl.SSCQuery) (fhl.SSCResponse, error) {
+	f.last = q
+	if f.err != nil {
+		return fhl.SSCResponse{}, f.err
+	}
+	return fhl.SSCResponse{
+		Status: "success", RecordCount: 1,
+		Records: []fhl.CommentarySearchRec{
+			{Title: "馬可福音 1章29節 到 1章31節", Tag: 3, BookName: "信望愛站註釋",
+				ChineseF: "馬可福音", Engs: "Mark", BeginChapter: 1, BeginVerse: 29, EndChapter: 1, EndVerse: 31},
+		},
+	}, nil
+}
+
+func TestServe_ToolsCall_CommentarySearch(t *testing.T) {
+	fake := &fakeCommentarySearchFetcher{}
+	server := newTestServer(mcp.Dependencies{CommentarySearchFetcher: fake, Timeout: 5 * time.Second})
+	msg := `{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"commentary_search","arguments":{"query":"恩典"}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected result %v", responses[0])
+	}
+	if len(fake.last.Sources) != 1 || fake.last.Sources[0] != 3 {
+		t.Errorf("default sources must be [3], got %v", fake.last.Sources)
+	}
+	content := result["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, `"total": 1`) || !strings.Contains(text, `"limit": 50`) ||
+		!strings.Contains(text, `"engs": "Mark"`) {
+		t.Errorf("want JSON page with total/limit/record, got: %q", text)
+	}
+}
+
+func TestServe_ToolsCall_CommentarySearchInvalidArgs(t *testing.T) {
+	server := newTestServer(mcp.Dependencies{CommentarySearchFetcher: &fakeCommentarySearchFetcher{}, Timeout: 5 * time.Second})
+	for _, args := range []string{`{}`, `{"query":"恩典","limit":501}`, `{"query":"恩典","offset":-1}`,
+		`{"query":"恩典","sources":[3,3]}`} {
+		msg := `{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"commentary_search","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] != true {
+			t.Errorf("args %s: want isError result, got %v", args, responses[0])
+		}
 	}
 }
