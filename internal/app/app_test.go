@@ -1038,3 +1038,67 @@ func TestRun_TopicHelp(t *testing.T) {
 		t.Errorf("help must explain default book and all, got: %q", stderr.String())
 	}
 }
+
+type fakeReferenceFetcher struct {
+	response fhl.QSBResponse
+	err      error
+	gotQuery fhl.QSBQuery
+}
+
+func (f *fakeReferenceFetcher) FetchReference(_ context.Context, q fhl.QSBQuery) (fhl.QSBResponse, error) {
+	f.gotQuery = q
+	return f.response, f.err
+}
+
+func refDeps() (Dependencies, *fakeReferenceFetcher) {
+	fake := &fakeReferenceFetcher{response: fhl.QSBResponse{
+		Status: "success", RecordCount: 1,
+		Records: []fhl.Verse{{English: "John", Chinese: "約", Chapter: 3, Verse: 16, BibleText: "神愛世人"}},
+	}}
+	return Dependencies{ReferenceFetcher: fake}, fake
+}
+
+func TestRun_VerseRefSuccess(t *testing.T) {
+	deps, fake := refDeps()
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"verse", "--ref", "約 3:16"}, &stdout, &stderr, deps)
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "約 3:16 神愛世人") {
+		t.Errorf("want ref verse in stdout, got: %q", stdout.String())
+	}
+	if fake.gotQuery.Ref != "約 3:16" {
+		t.Errorf("fetcher got ref %q", fake.gotQuery.Ref)
+	}
+}
+
+func TestRun_VerseRefNotFoundHint(t *testing.T) {
+	deps := Dependencies{ReferenceFetcher: &fakeReferenceFetcher{
+		response: fhl.QSBResponse{Status: "success", RecordCount: 0}}}
+	var stdout bytes.Buffer
+	code := Run(context.Background(), []string{"verse", "--ref", "約翰福音 3:16"}, &stdout, &bytes.Buffer{}, deps)
+	if code != 0 {
+		t.Errorf("want exit 0 for not found, got %d", code)
+	}
+	if !strings.Contains(stdout.String(), "約 3:16") || !strings.Contains(stdout.String(), "John 3:16") {
+		t.Errorf("want friendly hint, got: %q", stdout.String())
+	}
+}
+
+func TestRun_VerseRefConflicts(t *testing.T) {
+	deps, _ := refDeps()
+	for _, args := range [][]string{
+		{"verse", "--ref", "約 3:16", "--book", "43"},
+		{"verse", "--ref", "約 3:16", "--chapter", "3"},
+		{"verse", "--ref", "約 3:16", "--verse", "16"},
+		{"verse", "--ref", "約 3:16", "--strong"},
+		{"verse", "--ref", "約 3:16", "--simplified"},
+	} {
+		var stderr bytes.Buffer
+		code := Run(context.Background(), args, &bytes.Buffer{}, &stderr, deps)
+		if code != usageExitCode {
+			t.Errorf("%v: want exit %d, got %d", args, usageExitCode, code)
+		}
+	}
+}
