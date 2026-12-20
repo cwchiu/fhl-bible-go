@@ -176,6 +176,37 @@ Search Bible verses via the FHL `se.php` API, by keyword or by Greek/Hebrew Stro
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Debug logs to stderr. |
 
+### `dict` — original-language dictionary (原文字典)
+
+Fetch a Strong's-number dictionary entry from the FHL `sd.php` API, including Chinese/English text and cognate words (同源字, New Testament only). Use the Strong's numbers shown by the `words` command.
+
+The same number exists in both testaments — G26 is ἀγάπη (agape) but H26 is אֲבִיגַיִל (Abigail) — so prefer the `G`/`H` prefix on `--sn`. A bare number falls back to `--testament` (default `nt`); a prefix that conflicts with an explicit `--testament` is an error.
+
+```powershell
+# New Testament Greek G26 (agape)
+.\fhl-bible-go.exe dict --sn G26
+
+# Old Testament Hebrew H26 (Abigail) — a different word from G26
+.\fhl-bible-go.exe dict --sn H26
+
+# Hebrew H7225 (reshith); bare number + --testament also works
+.\fhl-bible-go.exe dict --sn 7225 --testament ot
+
+# JSON output
+.\fhl-bible-go.exe dict --sn G26 --output json
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--sn` | required | Strong's number: `G26` (NT Greek) or `H26` (OT Hebrew); bare number uses `--testament`. |
+| `--testament` | `nt` | For bare `--sn` numbers: `nt` (Greek) or `ot` (Hebrew). |
+| `--simplified` | false | Simplified Chinese. |
+| `--output` | `text` | `text` or `json`. |
+| `--timeout` | `15s` | Whole-request deadline. |
+| `--verbose` | false | Debug logs to stderr. |
+
+An unknown Strong's number prints a not-found message and exits 0.
+
 ### `mcp` — MCP server (stdio / Streamable HTTP / SSE)
 
 Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all five commands (`verse`, `books`, `commentary`, `words`, `search`) as MCP tools.
@@ -254,6 +285,7 @@ On Windows, use the full path:
 | `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `simplified`? (bool) |
 | `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
 | `search` | Search verses by keyword or Strong's number; returns JSON. Args: `query` (string, required), `orig`? (`keyword`/`greek`/`hebrew`), `version`? (string, default `unv`), `range`? (`all`/`nt`/`ot`), `from_book`?/`to_book`? (int), `limit`? (int, default 100), `offset`? (int), `count_only`?/`index_only`?/`simplified`? (bool) |
+| `dict` | Fetch dictionary entry by Strong's number (JSON). Args: `sn` (string `G26`/`H26` preferred, or int, required), `testament`? (`nt`/`ot`, bare numbers only), `simplified`? (bool) |
 
 ## Docker
 

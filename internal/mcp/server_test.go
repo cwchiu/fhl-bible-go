@@ -110,15 +110,15 @@ func TestServe_ToolsList(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected tools array")
 	}
-	if len(tools) != 5 {
-		t.Errorf("want 5 tools, got %d", len(tools))
+	if len(tools) != 6 {
+		t.Errorf("want 6 tools, got %d", len(tools))
 	}
 	names := make([]string, len(tools))
 	for i, tt := range tools {
 		m := tt.(map[string]any)
 		names[i] = m["name"].(string)
 	}
-	want := []string{"verse", "books", "commentary", "words", "search"}
+	want := []string{"verse", "books", "commentary", "words", "search", "dict"}
 	for _, w := range want {
 		found := false
 		for _, n := range names {
@@ -274,8 +274,8 @@ func TestStreamable_ToolsList(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 5 {
-		t.Errorf("want 5 tools, got %d", len(tools))
+	if len(tools) != 6 {
+		t.Errorf("want 6 tools, got %d", len(tools))
 	}
 }
 
@@ -395,8 +395,8 @@ func TestServeHTTP_ToolsList(t *testing.T) {
 	json.Unmarshal([]byte(msg), &result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 5 {
-		t.Errorf("want 5 tools, got %d", len(tools))
+	if len(tools) != 6 {
+		t.Errorf("want 6 tools, got %d", len(tools))
 	}
 }
 
@@ -593,6 +593,67 @@ func TestServe_ToolsCall_SearchInvalidArgs(t *testing.T) {
 		}
 		if isErr, _ := result["isError"].(bool); !isErr {
 			t.Errorf("args %s: want isError true, got: %v", args, result)
+		}
+	}
+}
+
+type fakeDictFetcher struct{}
+
+func (f *fakeDictFetcher) FetchDict(_ context.Context, q fhl.SDQuery) (fhl.SDResponse, error) {
+	return fhl.SDResponse{
+		Status:      "success",
+		RecordCount: 1,
+		Records: []fhl.DictRec{{
+			SN: "00026", DicText: "愛", DicType: q.Testament, Original: "ἀγάπη",
+		}},
+	}, nil
+}
+
+func TestServe_ToolsCall_Dict(t *testing.T) {
+	deps := mcp.Dependencies{DictFetcher: &fakeDictFetcher{}, Timeout: 5 * time.Second}
+	server := newTestServer(deps)
+	msg := `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"dict","arguments":{"sn":26,"testament":"nt"}}}`
+	responses := runMessages(t, server, msg)
+	if len(responses) != 1 {
+		t.Fatalf("want 1 response, got %d", len(responses))
+	}
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected result, got: %v", responses[0])
+	}
+	if result["isError"] == true {
+		t.Errorf("unexpected isError=true in result %v", result)
+	}
+	content := result["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, `"sn": "00026"`) {
+		t.Errorf("want JSON dict entry, got: %q", text)
+	}
+}
+
+func TestServe_ToolsCall_DictInvalidArgs(t *testing.T) {
+	deps := mcp.Dependencies{DictFetcher: &fakeDictFetcher{}, Timeout: 5 * time.Second}
+	server := newTestServer(deps)
+	for _, args := range []string{`{"sn":0}`, `{"sn":26,"testament":"xx"}`,
+		`{"sn":"H26","testament":"nt"}`, `{"sn":"X26"}`, `{"sn":"G"}`} {
+		msg := `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"dict","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] != true {
+			t.Errorf("args %s: want isError result, got %v", args, responses[0])
+		}
+	}
+}
+
+func TestServe_ToolsCall_DictPrefix(t *testing.T) {
+	deps := mcp.Dependencies{DictFetcher: &fakeDictFetcher{}, Timeout: 5 * time.Second}
+	server := newTestServer(deps)
+	for _, args := range []string{`{"sn":"G26"}`, `{"sn":"h26"}`, `{"sn":"26","testament":"ot"}`} {
+		msg := `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"dict","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] == true {
+			t.Errorf("args %s: want success, got %v", args, responses[0])
 		}
 	}
 }

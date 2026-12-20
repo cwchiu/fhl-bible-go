@@ -26,6 +26,7 @@ type Dependencies struct {
 	CommentaryFetcher   fhl.CommentaryFetcher
 	WordAnalysisFetcher fhl.WordAnalysisFetcher
 	SearchFetcher       fhl.SearchFetcher
+	DictFetcher         fhl.DictFetcher
 	Logger              *slog.Logger
 	Stdin               io.Reader // nil falls back to os.Stdin (used by mcp command)
 }
@@ -50,6 +51,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return runWordAnalysis(ctx, args[1:], stdout, stderr, deps)
 	case "search":
 		return runSearch(ctx, args[1:], stdout, stderr, deps)
+	case "dict":
+		return runDict(ctx, args[1:], stdout, stderr, deps)
 	case "mcp":
 		return runMCP(ctx, args[1:], stdout, stderr, deps)
 	default:
@@ -147,6 +150,7 @@ Commands:
   commentary   Fetch commentary for a Bible verse from FHL sc.php
   mcp          Start an MCP stdio server exposing all commands as tools
   search       Search Bible verses by keyword or Strong's number via FHL se.php
+  dict         Fetch original-language dictionary entry from FHL sd.php
   verse        Fetch Bible verses from the FHL qb.php API
   words        Fetch word analysis for a Bible verse from FHL qp.php
 
@@ -458,6 +462,116 @@ func runSearch(ctx context.Context, args []string, stdout, stderr io.Writer, dep
 	return 0
 }
 
+func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
+	fs := flag.NewFlagSet("dict", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: fhl-bible-go dict [flags]")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Fetch an original-language dictionary entry from the FHL sd.php API.")
+		fmt.Fprintln(stderr, "The --sn flag is a Strong's number: G26 = New Testament Greek, H26 = Old Testament Hebrew.")
+		fmt.Fprintln(stderr, "The same number exists in both testaments (G26 agape vs H26 Abigail); prefer the G/H prefix.")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Flags:")
+		fs.PrintDefaults()
+	}
+
+	sn := fs.String("sn", "", "Strong's number with G/H prefix: G26 (NT Greek) or H26 (OT Hebrew); bare number uses --testament")
+	testament := fs.String("testament", "nt", "Testament for bare --sn numbers: nt (Greek) or ot (Hebrew)")
+	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
+	format := fs.String("output", output.FormatText, "Output format: text or json")
+	timeout := fs.Duration("timeout", 15*time.Second, "Request timeout (e.g. 10s, 1m)")
+	verbose := fs.Bool("verbose", false, "Write debug logs to stderr")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return usageExitCode
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "error: dict does not accept positional arguments")
+		fs.Usage()
+		return usageExitCode
+	}
+	if *format != output.FormatText && *format != output.FormatJSON {
+		fmt.Fprintf(stderr, "error: unsupported output format %q\n", *format)
+		return usageExitCode
+	}
+	if *timeout <= 0 {
+		fmt.Fprintln(stderr, "error: timeout must be positive")
+		return usageExitCode
+	}
+	testamentGiven := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "testament" {
+			testamentGiven = true
+		}
+	})
+	var testamentCode int
+	switch strings.ToLower(*testament) {
+	case "nt":
+		testamentCode = fhl.DictNT
+	case "ot":
+		testamentCode = fhl.DictOT
+	default:
+		fmt.Fprintf(stderr, "error: unsupported testament %q (use nt or ot)\n", *testament)
+		return usageExitCode
+	}
+	refTestament, snNumber, prefixed, err := fhl.ParseStrongRef(*sn)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	if prefixed {
+		if testamentGiven && testamentCode != refTestament {
+			fmt.Fprintf(stderr, "error: --sn %q conflicts with --testament %q\n", *sn, *testament)
+			return usageExitCode
+		}
+		testamentCode = refTestament
+	}
+
+	query := fhl.SDQuery{
+		Testament:  testamentCode,
+		SN:         snNumber,
+		Simplified: *simplified,
+	}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+
+	logger := deps.Logger
+	if logger == nil {
+		level := slog.LevelInfo
+		if *verbose {
+			level = slog.LevelDebug
+		}
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+
+	fetcher := deps.DictFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewDictClient(nil)
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, *timeout)
+	defer cancel()
+
+	logger.Debug("fetching FHL sd dictionary", "testament", query.Testament, "sn", query.SN)
+
+	response, err := fetcher.FetchDict(reqCtx, query)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if err := output.RenderDict(stdout, *format, response); err != nil {
+		fmt.Fprintf(stderr, "error: render output: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
 func runBooks(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("books", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -559,6 +673,7 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		CommentaryFetcher:   deps.CommentaryFetcher,
 		WordAnalysisFetcher: deps.WordAnalysisFetcher,
 		SearchFetcher:       deps.SearchFetcher,
+		DictFetcher:         deps.DictFetcher,
 		Timeout:             *timeout,
 	}
 	server := mcp.NewServer(mcpDeps, logger)
