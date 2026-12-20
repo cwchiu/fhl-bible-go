@@ -110,15 +110,15 @@ func TestServe_ToolsList(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected tools array")
 	}
-	if len(tools) != 4 {
-		t.Errorf("want 4 tools, got %d", len(tools))
+	if len(tools) != 5 {
+		t.Errorf("want 5 tools, got %d", len(tools))
 	}
 	names := make([]string, len(tools))
 	for i, tt := range tools {
 		m := tt.(map[string]any)
 		names[i] = m["name"].(string)
 	}
-	want := []string{"verse", "books", "commentary", "words"}
+	want := []string{"verse", "books", "commentary", "words", "search"}
 	for _, w := range want {
 		found := false
 		for _, n := range names {
@@ -274,8 +274,8 @@ func TestStreamable_ToolsList(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 4 {
-		t.Errorf("want 4 tools, got %d", len(tools))
+	if len(tools) != 5 {
+		t.Errorf("want 5 tools, got %d", len(tools))
 	}
 }
 
@@ -395,8 +395,8 @@ func TestServeHTTP_ToolsList(t *testing.T) {
 	json.Unmarshal([]byte(msg), &result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 4 {
-		t.Errorf("want 4 tools, got %d", len(tools))
+	if len(tools) != 5 {
+		t.Errorf("want 5 tools, got %d", len(tools))
 	}
 }
 
@@ -582,5 +582,73 @@ func TestServe_ToolsCall_CommentaryListSources(t *testing.T) {
 	result, ok = responses[0]["result"].(map[string]any)
 	if !ok || result["isError"] != true {
 		t.Errorf("want isError for conflicting args, got %v", responses[0])
+	}
+}
+
+// --- search tool tests ---
+
+type fakeSearchFetcher struct {
+	gotQuery fhl.SEQuery
+}
+
+func (f *fakeSearchFetcher) FetchSearch(_ context.Context, q fhl.SEQuery) (fhl.SEResponse, error) {
+	f.gotQuery = q
+	return fhl.SEResponse{
+		Status: "success", Orig: "0", Key: q.Query, RecordCount: 1,
+		Records: []fhl.SearchRec{
+			{ID: 23210, Chinese: "太", English: "Matt", Chapter: 3, Verse: 17, BibleText: "這是我的愛子"},
+		},
+	}, nil
+}
+
+func TestServe_ToolsCall_Search(t *testing.T) {
+	fake := &fakeSearchFetcher{}
+	server := newTestServer(mcp.Dependencies{SearchFetcher: fake})
+	msg := `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"search","arguments":{"query":"愛","range":"nt"}}}`
+	responses := runMessages(t, server, msg)
+	if len(responses) != 1 {
+		t.Fatalf("want 1 response, got %d", len(responses))
+	}
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing result: %v", responses[0])
+	}
+	if isErr, _ := result["isError"].(bool); isErr {
+		t.Fatalf("search tool returned error: %v", result)
+	}
+	content, ok := result["content"].([]any)
+	if !ok || len(content) != 1 {
+		t.Fatalf("unexpected content: %v", result)
+	}
+	text, _ := content[0].(map[string]any)["text"].(string)
+	var decoded fhl.SEResponse
+	if err := json.Unmarshal([]byte(text), &decoded); err != nil {
+		t.Fatalf("search tool must return JSON: %v (text: %q)", err, text)
+	}
+	if decoded.RecordCount != 1 || len(decoded.Records) != 1 {
+		t.Errorf("unexpected search response: %+v", decoded)
+	}
+	if fake.gotQuery.Version != "unv" || fake.gotQuery.Limit != 100 || fake.gotQuery.Range != fhl.SearchRangeNT {
+		t.Errorf("unexpected query defaults: %+v", fake.gotQuery)
+	}
+}
+
+func TestServe_ToolsCall_SearchInvalidArgs(t *testing.T) {
+	server := newTestServer(mcp.Dependencies{SearchFetcher: &fakeSearchFetcher{}})
+	for _, args := range []string{
+		`{}`,
+		`{"query":"agape","orig":"greek"}`,
+		`{"query":"愛","range":"nt","from_book":40,"to_book":66}`,
+		`{"query":"愛","count_only":true,"index_only":true}`,
+	} {
+		msg := fmt.Sprintf(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"search","arguments":%s}}`, args)
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok {
+			t.Fatalf("args %s: missing result: %v", args, responses[0])
+		}
+		if isErr, _ := result["isError"].(bool); !isErr {
+			t.Errorf("args %s: want isError true, got: %v", args, result)
+		}
 	}
 }

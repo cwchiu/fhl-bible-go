@@ -23,7 +23,7 @@ func RenderCommentary(writer io.Writer, format string, response fhl.SCResponse) 
 
 func renderCommentaryText(writer io.Writer, response fhl.SCResponse) error {
 	if len(response.Records) == 0 {
-		_, err := fmt.Fprintln(writer, "No commentary found.")
+		_, err := fmt.Fprintln(writer, "No commentary found. Try specifying --verse (e.g. --verse 1); --verse 0 queries the whole-chapter section, which may not exist for this chapter.")
 		return err
 	}
 	for i, rec := range response.Records {

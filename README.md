@@ -91,8 +91,8 @@ Available `--version` codes (run `verse --help` to see the full list):
 # Commentary for Genesis 1:10
 .\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10
 
-# Whole-chapter section (verse 0)
-.\fhl-bible-go.exe commentary --book 1 --chapter 1
+# Whole-chapter section (verse 0; some chapters have none — then add --verse)
+.\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 0
 
 # JSON output
 .\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10 --output json
@@ -146,9 +146,50 @@ Fetch original-language word analysis from the FHL `qp.php` API. Each word in th
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Debug logs to stderr. |
 
+### `search` — search verses by keyword or Strong's number （經文搜尋）
+
+Search Bible verses via the FHL `se.php` API, by keyword or by Greek/Hebrew Strong's number.
+
+> **Note:** `--limit` affects the reported count: `record_count` is the number of records returned, not the total number of matches. Use `--count-only` for the total.
+
+```powershell
+# Keyword search (default version unv, limit 100)
+.\fhl-bible-go.exe search --query 愛
+
+# New Testament only, JSON output
+.\fhl-bible-go.exe search --query 愛 --range nt --output json
+
+# Greek Strong's number search (26 = agape)
+.\fhl-bible-go.exe search --query 26 --orig greek
+
+# Hebrew Strong's number within a book range (Genesis–Malachi)
+.\fhl-bible-go.exe search --query 157 --orig hebrew --from-book 1 --to-book 39
+
+# Total match count only / references only
+.\fhl-bible-go.exe search --query 愛 --count-only
+.\fhl-bible-go.exe search --query 愛 --index-only --limit 0
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--query` | required | Keyword, or a positive Strong's number with `--orig greek`/`hebrew`. |
+| `--orig` | `keyword` | Search mode: `keyword`, `greek`, or `hebrew`. |
+| `--version` | `unv` | FHL Bible version code. |
+| `--range` | `all` | `all`, `nt`, or `ot`. Conflicts with `--from-book`/`--to-book`. |
+| `--from-book` | — | First book ID (1–66); must be used with `--to-book`. |
+| `--to-book` | — | Last book ID (1–66); must be used with `--from-book`. |
+| `--limit` | `100` | Maximum records to return (`0` = no limit parameter, API returns all matches). |
+| `--offset` | `0` | Records to skip. |
+| `--count-only` | false | Print only the total number of matches. |
+| `--index-only` | false | Print only verse references, without verse text. |
+| `--simplified` | false | Simplified Chinese. |
+| `--output` | `text` | `text` or `json`. |
+| `--timeout` | `15s` | Whole-request deadline. |
+| `--verbose` | false | Debug logs to stderr. |
+
 ### `mcp` — MCP server (stdio / Streamable HTTP / SSE)
 
-Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all four commands (`verse`, `books`, `commentary`, `words`) as MCP tools.
+Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all five commands (`verse`, `books`, `commentary`, `words`, `search`) as MCP tools.
 
 | Transport | Flag | Protocol | Description |
 |---|---|---|---|
@@ -223,6 +264,7 @@ On Windows, use the full path:
 | `books` | List all 66 books. No required args. |
 | `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `sources`? (int array, e.g. `[4]` = 串珠), `list_sources`? (bool, list valid sources as JSON), `simplified`? (bool) |
 | `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
+| `search` | Search verses by keyword or Strong's number; returns JSON. Args: `query` (string, required), `orig`? (`keyword`/`greek`/`hebrew`), `version`? (string, default `unv`), `range`? (`all`/`nt`/`ot`), `from_book`?/`to_book`? (int), `limit`? (int, default 100), `offset`? (int), `count_only`?/`index_only`?/`simplified`? (bool) |
 
 ## Docker
 

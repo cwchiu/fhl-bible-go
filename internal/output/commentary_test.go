@@ -50,7 +50,7 @@ func TestRenderCommentary_Text_Empty(t *testing.T) {
 	if err := output.RenderCommentary(&buf, output.FormatText, empty); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !strings.Contains(buf.String(), "No commentary found") {
+	if !strings.Contains(buf.String(), "No commentary found") || !strings.Contains(buf.String(), "--verse 1") {
 		t.Errorf("want no-result message, got: %q", buf.String())
 	}
 }
