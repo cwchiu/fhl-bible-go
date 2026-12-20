@@ -16,6 +16,7 @@ type Dependencies struct {
 	Fetcher             fhl.Fetcher
 	CommentaryFetcher   fhl.CommentaryFetcher
 	WordAnalysisFetcher fhl.WordAnalysisFetcher
+	SearchFetcher       fhl.SearchFetcher
 	Timeout             time.Duration
 }
 
@@ -94,6 +95,27 @@ func (ts *toolSet) list() []tool {
 				"required": []string{"book", "chapter", "verse"},
 			},
 		},
+		{
+			Name:        "search",
+			Description: "Search Bible verses by keyword or Strong's number via FHL se.php. Returns JSON with record_count and matching verses. Note: limit affects record_count (records returned, not total matches); use count_only for the total.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"query":      map[string]any{"type": "string", "description": "Search keyword, or a positive Strong's number when orig is greek/hebrew (required)"},
+					"orig":       map[string]any{"type": "string", "description": "Search mode (default keyword)", "enum": []string{"keyword", "greek", "hebrew"}},
+					"version":    map[string]any{"type": "string", "description": "Translation version code (default unv)"},
+					"range":      map[string]any{"type": "string", "description": "Search range (default all); conflicts with from_book/to_book", "enum": []string{"all", "nt", "ot"}},
+					"from_book":  map[string]any{"type": "integer", "description": "First book ID 1-66 (must be used with to_book)"},
+					"to_book":    map[string]any{"type": "integer", "description": "Last book ID 1-66 (must be used with from_book)"},
+					"limit":      map[string]any{"type": "integer", "description": "Maximum records to return (default 100; 0 = no limit parameter)"},
+					"offset":     map[string]any{"type": "integer", "description": "Records to skip (default 0)"},
+					"count_only": map[string]any{"type": "boolean", "description": "Return only the total match count"},
+					"index_only": map[string]any{"type": "boolean", "description": "Return references without verse text"},
+					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+				},
+				"required": []string{"query"},
+			},
+		},
 	}
 }
 
@@ -115,6 +137,8 @@ func (ts *toolSet) call(ctx context.Context, name string, args json.RawMessage) 
 		return ts.callCommentary(reqCtx, args)
 	case "words":
 		return ts.callWords(reqCtx, args)
+	case "search":
+		return ts.callSearch(reqCtx, args)
 	default:
 		return errorContent(fmt.Sprintf("unknown tool: %q", name)), true
 	}
@@ -249,6 +273,100 @@ func (ts *toolSet) callWords(ctx context.Context, raw json.RawMessage) ([]textCo
 	}
 	var buf bytes.Buffer
 	if err := output.RenderWordAnalysis(&buf, output.FormatText, resp); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- search ---
+
+type searchArgs struct {
+	Query      string `json:"query"`
+	Orig       string `json:"orig"`
+	Version    string `json:"version"`
+	Range      string `json:"range"`
+	FromBook   int    `json:"from_book"`
+	ToBook     int    `json:"to_book"`
+	Limit      *int   `json:"limit"`
+	Offset     int    `json:"offset"`
+	CountOnly  bool   `json:"count_only"`
+	IndexOnly  bool   `json:"index_only"`
+	Simplified bool   `json:"simplified"`
+}
+
+func (ts *toolSet) callSearch(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
+	var a searchArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	if a.Version == "" {
+		a.Version = "unv"
+	}
+	limit := 100
+	if a.Limit != nil {
+		limit = *a.Limit
+	}
+
+	var origCode int
+	switch a.Orig {
+	case "", "keyword":
+		origCode = fhl.SearchKeyword
+	case "greek":
+		origCode = fhl.SearchGreek
+	case "hebrew":
+		origCode = fhl.SearchHebrew
+	default:
+		return errorContent(fmt.Sprintf("unsupported orig %q (use keyword, greek, or hebrew)", a.Orig)), true
+	}
+
+	var rangeCode int
+	switch a.Range {
+	case "", "all":
+		rangeCode = fhl.SearchRangeAll
+	case "nt":
+		rangeCode = fhl.SearchRangeNT
+	case "ot":
+		rangeCode = fhl.SearchRangeOT
+	default:
+		return errorContent(fmt.Sprintf("unsupported range %q (use all, nt, or ot)", a.Range)), true
+	}
+	if (a.FromBook == 0) != (a.ToBook == 0) {
+		return errorContent("from_book and to_book must be used together"), true
+	}
+	if a.FromBook != 0 {
+		if rangeCode != fhl.SearchRangeAll {
+			return errorContent("range conflicts with from_book/to_book"), true
+		}
+		rangeCode = fhl.SearchRangeBooks
+	}
+
+	query := fhl.SEQuery{
+		Version:    a.Version,
+		Orig:       origCode,
+		Query:      a.Query,
+		Range:      rangeCode,
+		RangeFrom:  a.FromBook,
+		RangeTo:    a.ToBook,
+		Limit:      limit,
+		Offset:     a.Offset,
+		Simplified: a.Simplified,
+		CountOnly:  a.CountOnly,
+		IndexOnly:  a.IndexOnly,
+	}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error()), true
+	}
+
+	fetcher := ts.deps.SearchFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewSearchClient(nil)
+	}
+	resp, err := fetcher.FetchSearch(ctx, query)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	var buf bytes.Buffer
+	if err := output.RenderSearch(&buf, output.FormatJSON, query, resp); err != nil {
 		return errorContent("render: " + err.Error()), true
 	}
 	return []textContent{{Type: "text", Text: buf.String()}}, false
