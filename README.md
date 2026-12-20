@@ -52,7 +52,7 @@ Precompiled archives are also attached to each
 | `--book` | required | Bible book ID (1–66). 1=Genesis, 66=Revelation. |
 | `--chapter` | required | Chapter number. |
 | `--verse` | (whole chapter) | Verse expression: `1`, `1-5`, `1,5,6`, `1-2,5,8-3`. |
-| `--version` | `nstrunv` | FHL translation code. Run `--help` for a full list. |
+| `--version` | `nstrunv` | FHL translation code (94 versions; run `versions` for the full categorized list). |
 | `--strong` | false | Include Strong's numbers. |
 | `--simplified` | false | Simplified Chinese (`gb=1`); default is traditional. |
 | `--output` | `text` | `text` for human-readable or `json` for machine-readable. |
@@ -218,9 +218,29 @@ The same number exists in both testaments — G26 is ἀγάπη (agape) but H26
 
 An unknown Strong's number prints a not-found message and exits 0.
 
+### `versions` — list Bible translations （譯本清單）
+
+List the 94 translation version codes from the [FHL homepage](https://bible.fhl.net/index.html), grouped by category （中文譯本、珍本、英文、原文、台語、客語、原住民族語、外語）, plus the `org` alias. Use these codes as `--version` for `verse`/`search`. Rare or partial translations are listed as-is; querying a book they do not contain returns the usual not-found result.
+
+```powershell
+# All versions grouped by category
+.\fhl-bible-go.exe versions
+
+# One category only
+.\fhl-bible-go.exe versions --category 英文
+
+# JSON output (code/name/category)
+.\fhl-bible-go.exe versions --output json
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--category` | (all) | Only list versions in this category. |
+| `--output` | `text` | `text` or `json`. |
+
 ### `mcp` — MCP server (stdio / Streamable HTTP / SSE)
 
-Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all six commands (`verse`, `books`, `commentary`, `words`, `search`, `dict`) as MCP tools.
+Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all seven commands (`verse`, `books`, `commentary`, `words`, `search`, `dict`, `versions`) as MCP tools.
 
 | Transport | Flag | Protocol | Description |
 |---|---|---|---|
@@ -297,6 +317,7 @@ On Windows, use the full path:
 | `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
 | `search` | Search verses by keyword or Strong's number; returns JSON. Args: `query` (string, required), `orig`? (`keyword`/`greek`/`hebrew`), `version`? (string, default `unv`), `range`? (`all`/`nt`/`ot`), `from_book`?/`to_book`? (int), `limit`? (int, default 100), `offset`? (int), `count_only`?/`index_only`?/`simplified`? (bool) |
 | `dict` | Fetch dictionary entry by Strong's number (JSON). Args: `sn` (string `G26`/`H26` preferred, or int, required), `testament`? (`nt`/`ot`, bare numbers only), `simplified`? (bool) |
+| `versions` | List 94 translation version codes with names/categories as JSON. Args: `category`? (string) |
 
 ## Docker
 
