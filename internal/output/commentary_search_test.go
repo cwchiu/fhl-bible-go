@@ -98,3 +98,46 @@ func TestRenderCommentarySearch_JSON(t *testing.T) {
 		t.Errorf("want 2 records, got %v", decoded["record"])
 	}
 }
+
+func TestRenderCommentarySearch_WholeBook(t *testing.T) {
+	resp := fhl.SSCResponse{Status: "success", RecordCount: 2, Records: []fhl.CommentarySearchRec{
+		{Title: "啟示錄 0章0節", Tag: 3, BookName: "信望愛站註釋", ChineseF: "啟示錄", Engs: "Rev"},
+		{Title: "馬可福音 1章29節", Tag: 3, BookName: "信望愛站註釋", ChineseF: "馬可福音", Engs: "Mark",
+			BeginChapter: 1, BeginVerse: 29, EndChapter: 1, EndVerse: 29},
+	}}
+	var buf bytes.Buffer
+	if err := RenderCommentarySearch(&buf, FormatText, NewCommentarySearchPage(resp, 50, 0)); err != nil {
+		t.Fatalf("render error: %v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "啟示錄（整卷導論） [信望愛站註釋]") {
+		t.Errorf("whole-book record must be labelled 整卷導論, got: %q", out)
+	}
+	if strings.Contains(out, "0章0節") || strings.Contains(out, "--verse 0") {
+		t.Errorf("output must not show 0:0 or suggest --verse 0, got: %q", out)
+	}
+	// Example skips the whole-book record and uses the first verse record.
+	if !strings.Contains(out, "取內文範例：fhl-bible-go commentary --book 41 --chapter 1 --verse 29 --source 3") {
+		t.Errorf("example must use first verse-located record, got: %q", out)
+	}
+
+	// All whole-book: no example line at all.
+	resp.Records = resp.Records[:1]
+	resp.RecordCount = 1
+	buf.Reset()
+	if err := RenderCommentarySearch(&buf, FormatText, NewCommentarySearchPage(resp, 50, 0)); err != nil {
+		t.Fatalf("render error: %v", err)
+	}
+	if strings.Contains(buf.String(), "取內文範例") {
+		t.Errorf("all whole-book page must omit example, got: %q", buf.String())
+	}
+
+	// JSON keeps the raw zero values.
+	buf.Reset()
+	if err := RenderCommentarySearch(&buf, FormatJSON, NewCommentarySearchPage(resp, 50, 0)); err != nil {
+		t.Fatalf("render error: %v", err)
+	}
+	if !strings.Contains(buf.String(), `"bchap": 0`) {
+		t.Errorf("JSON must keep raw 0 values, got: %q", buf.String())
+	}
+}

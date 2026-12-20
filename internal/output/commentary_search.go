@@ -67,12 +67,27 @@ func renderCommentarySearchText(w io.Writer, page CommentarySearchPage) error {
 		return err
 	}
 	for _, rec := range page.Records {
-		if _, err := fmt.Fprintf(w, "%s [%s]\n", rec.Title, rec.BookName); err != nil {
+		title := rec.Title
+		if rec.WholeBook() {
+			// 0:0 records are whole-book introductions; the raw title
+			// would read as chapter 0 verse 0, so label them instead.
+			name := rec.ChineseF
+			if name == "" {
+				name = rec.Engs
+			}
+			title = name + "（整卷導論）"
+		}
+		if _, err := fmt.Fprintf(w, "%s [%s]\n", title, rec.BookName); err != nil {
 			return err
 		}
 	}
-	if len(page.Records) > 0 {
-		first := page.Records[0]
+	// Example command uses the first verse-located record; whole-book
+	// (0:0) records are skipped so the example never suggests --verse 0.
+	// If every record is whole-book, no example is printed.
+	for _, first := range page.Records {
+		if first.WholeBook() {
+			continue
+		}
 		book := first.Engs
 		if found, ok := fhl.BookByEngs(first.Engs); ok {
 			book = strconv.Itoa(found.ID)
@@ -82,6 +97,7 @@ func renderCommentarySearchText(w io.Writer, page CommentarySearchPage) error {
 		if err != nil {
 			return err
 		}
+		break
 	}
 	return nil
 }

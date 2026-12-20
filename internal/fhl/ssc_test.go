@@ -60,3 +60,29 @@ func TestValidateSSCResponse(t *testing.T) {
 		t.Errorf("want ErrInvalidSSCResponse, got %v", err)
 	}
 }
+
+func TestValidateSSCResponse_WholeBook(t *testing.T) {
+	// ssc.php returns 0:0-0:0 for whole-book introductions
+	// (e.g. keyword 敬畏 hits 啟示錄/申命記/以賽亞書 introductions).
+	whole := SSCResponse{Status: "success", RecordCount: 1, Records: []CommentarySearchRec{
+		{Title: "啟示錄", Tag: 3, BookName: "信望愛站註釋",
+			ChineseF: "啟示錄", Engs: "Rev"},
+	}}
+	if err := ValidateSSCResponse(whole); err != nil {
+		t.Errorf("whole-book (0:0) response rejected: %v", err)
+	}
+	if !whole.Records[0].WholeBook() {
+		t.Error("all-zero record must report WholeBook")
+	}
+	partial := []CommentarySearchRec{
+		{Title: "x", Tag: 3, BookName: "b", Engs: "Rev", BeginVerse: 1, EndChapter: 1, EndVerse: 1},
+		{Title: "x", Tag: 3, BookName: "b", Engs: "Rev", BeginChapter: 1, EndChapter: 1, EndVerse: 1},
+		{Title: "x", Tag: 3, BookName: "b", Engs: "Rev", BeginChapter: -1, BeginVerse: -1, EndChapter: -1, EndVerse: -1},
+	}
+	for _, rec := range partial {
+		resp := SSCResponse{Status: "success", RecordCount: 1, Records: []CommentarySearchRec{rec}}
+		if err := ValidateSSCResponse(resp); !errors.Is(err, ErrInvalidSSCResponse) {
+			t.Errorf("record %+v: want ErrInvalidSSCResponse, got %v", rec, err)
+		}
+	}
+}

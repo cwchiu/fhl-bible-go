@@ -48,6 +48,13 @@ type CommentarySearchRec struct {
 	EndVerse     int    `json:"esec"`
 }
 
+// WholeBook reports whether the record locates a whole-book introduction
+// rather than a verse range: ssc.php returns bchap/bsec/echap/esec all 0
+// for book introductions (e.g. 啟示錄 0:0-0:0 for keyword 敬畏).
+func (r CommentarySearchRec) WholeBook() bool {
+	return r.BeginChapter == 0 && r.BeginVerse == 0 && r.EndChapter == 0 && r.EndVerse == 0
+}
+
 // Validate verifies that the query can be safely sent to ssc.php.
 func (q SSCQuery) Validate() error {
 	if strings.TrimSpace(q.Query) == "" || strings.TrimSpace(q.Query) != q.Query {
@@ -114,7 +121,9 @@ func ValidateSSCResponse(response SSCResponse) error {
 		if rec.Title == "" || rec.BookName == "" || rec.Engs == "" {
 			return fmt.Errorf("%w: record %d: title/book_name/engs is empty", ErrInvalidSSCResponse, i)
 		}
-		if rec.BeginChapter < 1 || rec.BeginVerse < 1 || rec.EndChapter < 1 || rec.EndVerse < 1 {
+		// All-zero references are whole-book introductions and legal;
+		// partially zero or negative values are malformed.
+		if !rec.WholeBook() && (rec.BeginChapter < 1 || rec.BeginVerse < 1 || rec.EndChapter < 1 || rec.EndVerse < 1) {
 			return fmt.Errorf("%w: record %d: invalid reference %s %d:%d-%d:%d",
 				ErrInvalidSSCResponse, i, rec.Engs, rec.BeginChapter, rec.BeginVerse, rec.EndChapter, rec.EndVerse)
 		}
