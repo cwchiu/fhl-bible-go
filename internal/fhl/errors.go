@@ -14,4 +14,8 @@ var (
 	ErrInvalidSCResponse      = errors.New("invalid sc response")
 	ErrInvalidWordsQuery      = errors.New("invalid qp query")
 	ErrInvalidQPResponse      = errors.New("invalid qp response")
+	ErrInvalidSearchQuery     = errors.New("invalid se query")
+	ErrInvalidSEResponse      = errors.New("invalid se response")
+	ErrInvalidDictQuery       = errors.New("invalid sd query")
+	ErrInvalidSDResponse      = errors.New("invalid sd response")
 )

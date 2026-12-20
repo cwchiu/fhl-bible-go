@@ -110,15 +110,15 @@ func TestServe_ToolsList(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected tools array")
 	}
-	if len(tools) != 5 {
-		t.Errorf("want 5 tools, got %d", len(tools))
+	if len(tools) != 6 {
+		t.Errorf("want 6 tools, got %d", len(tools))
 	}
 	names := make([]string, len(tools))
 	for i, tt := range tools {
 		m := tt.(map[string]any)
 		names[i] = m["name"].(string)
 	}
-	want := []string{"verse", "books", "commentary", "words", "search"}
+	want := []string{"verse", "books", "commentary", "words", "search", "dict"}
 	for _, w := range want {
 		found := false
 		for _, n := range names {
@@ -274,8 +274,8 @@ func TestStreamable_ToolsList(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 5 {
-		t.Errorf("want 5 tools, got %d", len(tools))
+	if len(tools) != 6 {
+		t.Errorf("want 6 tools, got %d", len(tools))
 	}
 }
 
@@ -395,8 +395,8 @@ func TestServeHTTP_ToolsList(t *testing.T) {
 	json.Unmarshal([]byte(msg), &result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 5 {
-		t.Errorf("want 5 tools, got %d", len(tools))
+	if len(tools) != 6 {
+		t.Errorf("want 6 tools, got %d", len(tools))
 	}
 }
 
