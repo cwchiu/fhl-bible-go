@@ -220,7 +220,7 @@ An unknown Strong's number prints a not-found message and exits 0.
 
 ### `mcp` — MCP server (stdio / Streamable HTTP / SSE)
 
-Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all five commands (`verse`, `books`, `commentary`, `words`, `search`) as MCP tools.
+Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all six commands (`verse`, `books`, `commentary`, `words`, `search`, `dict`) as MCP tools.
 
 | Transport | Flag | Protocol | Description |
 |---|---|---|---|
