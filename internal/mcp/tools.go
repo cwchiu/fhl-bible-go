@@ -16,6 +16,7 @@ type Dependencies struct {
 	Fetcher             fhl.Fetcher
 	CommentaryFetcher   fhl.CommentaryFetcher
 	WordAnalysisFetcher fhl.WordAnalysisFetcher
+	DictFetcher         fhl.DictFetcher
 	Timeout             time.Duration
 }
 
@@ -94,6 +95,19 @@ func (ts *toolSet) list() []tool {
 				"required": []string{"book", "chapter", "verse"},
 			},
 		},
+		{
+			Name:        "dict",
+			Description: "Fetch an original-language dictionary entry from FHL sd.php by Strong's number. Returns Chinese/English dictionary text and cognate words as JSON.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"sn":         map[string]any{"type": "integer", "description": "Strong's number (positive, required)"},
+					"testament":  map[string]any{"type": "string", "enum": []string{"nt", "ot"}, "description": "nt = Greek (default), ot = Hebrew"},
+					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+				},
+				"required": []string{"sn"},
+			},
+		},
 	}
 }
 
@@ -115,6 +129,8 @@ func (ts *toolSet) call(ctx context.Context, name string, args json.RawMessage) 
 		return ts.callCommentary(reqCtx, args)
 	case "words":
 		return ts.callWords(reqCtx, args)
+	case "dict":
+		return ts.callDict(reqCtx, args)
 	default:
 		return errorContent(fmt.Sprintf("unknown tool: %q", name)), true
 	}
@@ -249,6 +265,51 @@ func (ts *toolSet) callWords(ctx context.Context, raw json.RawMessage) ([]textCo
 	}
 	var buf bytes.Buffer
 	if err := output.RenderWordAnalysis(&buf, output.FormatText, resp); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- dict ---
+
+type dictArgs struct {
+	SN         int    `json:"sn"`
+	Testament  string `json:"testament"`
+	Simplified bool   `json:"simplified"`
+}
+
+func (ts *toolSet) callDict(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
+	var a dictArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	testament := fhl.DictNT
+	switch a.Testament {
+	case "", "nt":
+	case "ot":
+		testament = fhl.DictOT
+	default:
+		return errorContent(fmt.Sprintf("unsupported testament %q (use nt or ot)", a.Testament)), true
+	}
+	query := fhl.SDQuery{
+		Testament:  testament,
+		SN:         a.SN,
+		Simplified: a.Simplified,
+	}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error()), true
+	}
+
+	fetcher := ts.deps.DictFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewDictClient(nil)
+	}
+	resp, err := fetcher.FetchDict(ctx, query)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	var buf bytes.Buffer
+	if err := output.RenderDict(&buf, output.FormatJSON, resp); err != nil {
 		return errorContent("render: " + err.Error()), true
 	}
 	return []textContent{{Type: "text", Text: buf.String()}}, false

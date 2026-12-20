@@ -135,9 +135,35 @@ Fetch original-language word analysis from the FHL `qp.php` API. Each word in th
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Debug logs to stderr. |
 
+### `dict` — original-language dictionary (原文字典)
+
+Fetch a Strong's-number dictionary entry from the FHL `sd.php` API, including Chinese/English text and cognate words (同源字, New Testament only). Use the Strong's numbers shown by the `words` command.
+
+```powershell
+# Greek SNG26 (agape)
+.\fhl-bible-go.exe dict --sn 26
+
+# Hebrew SNG7225 (reshith)
+.\fhl-bible-go.exe dict --sn 7225 --testament ot
+
+# JSON output
+.\fhl-bible-go.exe dict --sn 26 --output json
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--sn` | required | Strong's number (positive). |
+| `--testament` | `nt` | `nt` (Greek) or `ot` (Hebrew). |
+| `--simplified` | false | Simplified Chinese. |
+| `--output` | `text` | `text` or `json`. |
+| `--timeout` | `15s` | Whole-request deadline. |
+| `--verbose` | false | Debug logs to stderr. |
+
+An unknown Strong's number prints a not-found message and exits 0.
+
 ### `mcp` — MCP server (stdio / Streamable HTTP / SSE)
 
-Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all four commands (`verse`, `books`, `commentary`, `words`) as MCP tools.
+Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all five commands (`verse`, `books`, `commentary`, `words`, `dict`) as MCP tools.
 
 | Transport | Flag | Protocol | Description |
 |---|---|---|---|
@@ -212,6 +238,7 @@ On Windows, use the full path:
 | `books` | List all 66 books. No required args. |
 | `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `simplified`? (bool) |
 | `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
+| `dict` | Fetch dictionary entry by Strong's number (JSON). Args: `sn` (int, required), `testament`? (`nt`/`ot`), `simplified`? (bool) |
 
 ## Docker
 

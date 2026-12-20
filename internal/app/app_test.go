@@ -464,3 +464,107 @@ func TestRun_WordsHelp(t *testing.T) {
 		t.Errorf("want exit 0 for words --help, got %d", code)
 	}
 }
+
+type fakeDictFetcher struct {
+	response fhl.SDResponse
+	err      error
+	last     fhl.SDQuery
+}
+
+func (f *fakeDictFetcher) FetchDict(_ context.Context, q fhl.SDQuery) (fhl.SDResponse, error) {
+	f.last = q
+	return f.response, f.err
+}
+
+func dictDeps() Dependencies {
+	return Dependencies{
+		DictFetcher: &fakeDictFetcher{
+			response: fhl.SDResponse{
+				Status:      "success",
+				RecordCount: 1,
+				Records: []fhl.DictRec{{
+					SN: "00026", DicText: "愛", DicType: fhl.DictNT, Original: "ἀγάπη",
+				}},
+			},
+		},
+	}
+}
+
+func TestRun_DictSuccess_Text(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"dict", "--sn", "26"},
+		&stdout, &stderr, dictDeps(),
+	)
+	if code != 0 {
+		t.Errorf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "ἀγάπη") {
+		t.Errorf("want original word in output, got: %q", stdout.String())
+	}
+}
+
+func TestRun_DictSuccess_OT_JSON(t *testing.T) {
+	fake := &fakeDictFetcher{response: fhl.SDResponse{Status: "success", RecordCount: 0}}
+	var stdout bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"dict", "--sn", "7225", "--testament", "ot", "--output", "json"},
+		&stdout, &bytes.Buffer{}, Dependencies{DictFetcher: fake},
+	)
+	if code != 0 {
+		t.Errorf("want exit 0, got %d", code)
+	}
+	if fake.last.Testament != fhl.DictOT || fake.last.SN != 7225 {
+		t.Errorf("unexpected query %+v", fake.last)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(stdout.String()), "{") {
+		t.Errorf("want JSON object, got: %q", stdout.String())
+	}
+}
+
+func TestRun_DictNotFound_ExitZero(t *testing.T) {
+	deps := Dependencies{DictFetcher: &fakeDictFetcher{
+		response: fhl.SDResponse{Status: "success", RecordCount: 0}}}
+	var stdout bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"dict", "--sn", "99999"}, &stdout, &bytes.Buffer{}, deps)
+	if code != 0 {
+		t.Errorf("want exit 0 for not found, got %d", code)
+	}
+	if !strings.Contains(stdout.String(), "查無") {
+		t.Errorf("want not-found message, got: %q", stdout.String())
+	}
+}
+
+func TestRun_DictInvalidArgs(t *testing.T) {
+	tests := [][]string{
+		{"dict"},              // missing --sn
+		{"dict", "--sn", "0"}, // sn not positive
+		{"dict", "--sn", "26", "--testament", "xx"}, // bad testament
+		{"dict", "--sn", "26", "--output", "yaml"},  // bad format
+		{"dict", "--sn", "26", "extra"},             // positional
+	}
+	for _, args := range tests {
+		code := Run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}, Dependencies{})
+		if code != usageExitCode {
+			t.Errorf("%v: want exit %d, got %d", args, usageExitCode, code)
+		}
+	}
+}
+
+func TestRun_DictFetchError(t *testing.T) {
+	deps := Dependencies{DictFetcher: &fakeDictFetcher{err: errors.New("network error")}}
+	code := Run(context.Background(),
+		[]string{"dict", "--sn", "26"}, &bytes.Buffer{}, &bytes.Buffer{}, deps)
+	if code != 1 {
+		t.Errorf("want exit 1 for fetch error, got %d", code)
+	}
+}
+
+func TestRun_DictHelp(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"dict", "--help"}, &bytes.Buffer{}, &bytes.Buffer{}, Dependencies{})
+	if code != 0 {
+		t.Errorf("want exit 0 for dict --help, got %d", code)
+	}
+}
