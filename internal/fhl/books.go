@@ -79,3 +79,13 @@ var AllBooks = []Book{
 	{65, "Jude", "Jude", "猶"},
 	{66, "Revelation", "Rev", "啟"},
 }
+
+// BookByEngs returns the book with the given FHL English abbreviation.
+func BookByEngs(engs string) (Book, bool) {
+	for _, book := range AllBooks {
+		if book.Engs == engs {
+			return book, true
+		}
+	}
+	return Book{}, false
+}

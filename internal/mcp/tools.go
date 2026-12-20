@@ -13,12 +13,13 @@ import (
 
 // Dependencies holds the fetchers and per-request timeout for the MCP server.
 type Dependencies struct {
-	Fetcher             fhl.Fetcher
-	CommentaryFetcher   fhl.CommentaryFetcher
-	WordAnalysisFetcher fhl.WordAnalysisFetcher
-	SearchFetcher       fhl.SearchFetcher
-	DictFetcher         fhl.DictFetcher
-	Timeout             time.Duration
+	Fetcher                 fhl.Fetcher
+	CommentaryFetcher       fhl.CommentaryFetcher
+	WordAnalysisFetcher     fhl.WordAnalysisFetcher
+	SearchFetcher           fhl.SearchFetcher
+	DictFetcher             fhl.DictFetcher
+	CommentarySearchFetcher fhl.CommentarySearchFetcher
+	Timeout                 time.Duration
 }
 
 // textContent is an MCP content item of type "text".
@@ -132,6 +133,21 @@ func (ts *toolSet) list() []tool {
 			},
 		},
 		{
+			Name:        "commentary_search",
+			Description: "Search commentary text by keyword via FHL ssc.php. Returns JSON {total, offset, limit, record} with match locations only (no commentary text); fetch the full text with the commentary tool using book/chapter/verse and the record tag as source. By default only source 3 (信望愛站註釋) is searched.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"query":      map[string]any{"type": "string", "description": "Keyword to search in commentary text (required)"},
+					"sources":    map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Commentary source IDs (default [3] = 信望愛站註釋)"},
+					"limit":      map[string]any{"type": "integer", "description": "Maximum records to return, 0-500 (default 50; 0 = all matches)"},
+					"offset":     map[string]any{"type": "integer", "description": "Records to skip (default 0)"},
+					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+				},
+				"required": []string{"query"},
+			},
+		},
+		{
 			Name:        "versions",
 			Description: "List Bible translation version codes with names and categories (中文譯本, 珍本, 英文, 原文, 台語, 客語, 原住民族語, 外語). Returns JSON. Use the codes as the version argument of verse/search.",
 			InputSchema: map[string]any{
@@ -166,6 +182,8 @@ func (ts *toolSet) call(ctx context.Context, name string, args json.RawMessage) 
 		return ts.callSearch(reqCtx, args)
 	case "dict":
 		return ts.callDict(reqCtx, args)
+	case "commentary_search":
+		return ts.callCommentarySearch(reqCtx, args)
 	case "versions":
 		return ts.callVersions(args)
 	default:
@@ -488,6 +506,60 @@ func (ts *toolSet) callDict(ctx context.Context, raw json.RawMessage) ([]textCon
 	}
 	var buf bytes.Buffer
 	if err := output.RenderDict(&buf, output.FormatJSON, resp); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- commentary_search ---
+
+type commentarySearchArgs struct {
+	Query      string `json:"query"`
+	Sources    []int  `json:"sources"`
+	Limit      *int   `json:"limit"`
+	Offset     int    `json:"offset"`
+	Simplified bool   `json:"simplified"`
+}
+
+func (ts *toolSet) callCommentarySearch(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
+	var a commentarySearchArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	sources := a.Sources
+	if len(sources) == 0 {
+		sources = []int{fhl.DefaultCommentarySearchSource}
+	}
+	limit := 50
+	if a.Limit != nil {
+		limit = *a.Limit
+	}
+	if limit < 0 || limit > 500 {
+		return errorContent("limit must be between 0 and 500 (0 = all matches)"), true
+	}
+	if a.Offset < 0 {
+		return errorContent("offset must not be negative"), true
+	}
+	query := fhl.SSCQuery{
+		Sources:    sources,
+		Query:      a.Query,
+		Simplified: a.Simplified,
+	}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error()), true
+	}
+
+	fetcher := ts.deps.CommentarySearchFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewCommentarySearchClient(nil)
+	}
+	resp, err := fetcher.FetchCommentarySearch(ctx, query)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	page := output.NewCommentarySearchPage(resp, limit, a.Offset)
+	var buf bytes.Buffer
+	if err := output.RenderCommentarySearch(&buf, output.FormatJSON, page); err != nil {
 		return errorContent("render: " + err.Error()), true
 	}
 	return []textContent{{Type: "text", Text: buf.String()}}, false
