@@ -529,62 +529,6 @@ func min(a, b int) int {
 	return b
 }
 
-type fakeCommentaryFetcher struct {
-	last fhl.SCQuery
-}
-
-func (f *fakeCommentaryFetcher) FetchCommentary(_ context.Context, q fhl.SCQuery) (fhl.SCResponse, error) {
-	f.last = q
-	return fhl.SCResponse{
-		Status: "success", RecordCount: 1,
-		Records: []fhl.CommentaryRec{{Title: "串珠", BookName: "串珠", ComText: "創 1:2"}},
-	}, nil
-}
-
-func (f *fakeCommentaryFetcher) FetchCommentarySources(_ context.Context, _ bool) (fhl.SCValidBookResponse, error) {
-	return fhl.SCValidBookResponse{
-		Status: "success", RecordCount: 1,
-		Records: []fhl.CommentarySource{{ID: 4, Name: "串珠"}},
-	}, nil
-}
-
-func TestServe_ToolsCall_CommentarySources(t *testing.T) {
-	fake := &fakeCommentaryFetcher{}
-	server := newTestServer(mcp.Dependencies{CommentaryFetcher: fake, Timeout: 5 * time.Second})
-	msg := `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"commentary","arguments":{"book":1,"chapter":1,"verse":2,"sources":[4]}}}`
-	responses := runMessages(t, server, msg)
-	result, ok := responses[0]["result"].(map[string]any)
-	if !ok || result["isError"] == true {
-		t.Fatalf("unexpected result %v", responses[0])
-	}
-	if len(fake.last.Sources) != 1 || fake.last.Sources[0] != 4 {
-		t.Errorf("unexpected sources %+v", fake.last.Sources)
-	}
-}
-
-func TestServe_ToolsCall_CommentaryListSources(t *testing.T) {
-	server := newTestServer(mcp.Dependencies{CommentaryFetcher: &fakeCommentaryFetcher{}, Timeout: 5 * time.Second})
-	msg := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"commentary","arguments":{"list_sources":true}}}`
-	responses := runMessages(t, server, msg)
-	result, ok := responses[0]["result"].(map[string]any)
-	if !ok || result["isError"] == true {
-		t.Fatalf("unexpected result %v", responses[0])
-	}
-	content := result["content"].([]any)
-	text := content[0].(map[string]any)["text"].(string)
-	if !strings.Contains(text, `"name": "串珠"`) {
-		t.Errorf("want JSON source list, got: %q", text)
-	}
-
-	// Conflict: list_sources with book is an error.
-	msg = `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"commentary","arguments":{"list_sources":true,"book":1}}}`
-	responses = runMessages(t, server, msg)
-	result, ok = responses[0]["result"].(map[string]any)
-	if !ok || result["isError"] != true {
-		t.Errorf("want isError for conflicting args, got %v", responses[0])
-	}
-}
-
 // --- search tool tests ---
 
 type fakeSearchFetcher struct {
@@ -650,5 +594,122 @@ func TestServe_ToolsCall_SearchInvalidArgs(t *testing.T) {
 		if isErr, _ := result["isError"].(bool); !isErr {
 			t.Errorf("args %s: want isError true, got: %v", args, result)
 		}
+	}
+}
+
+type fakeDictFetcher struct{}
+
+func (f *fakeDictFetcher) FetchDict(_ context.Context, q fhl.SDQuery) (fhl.SDResponse, error) {
+	return fhl.SDResponse{
+		Status:      "success",
+		RecordCount: 1,
+		Records: []fhl.DictRec{{
+			SN: "00026", DicText: "愛", DicType: q.Testament, Original: "ἀγάπη",
+		}},
+	}, nil
+}
+
+func TestServe_ToolsCall_Dict(t *testing.T) {
+	deps := mcp.Dependencies{DictFetcher: &fakeDictFetcher{}, Timeout: 5 * time.Second}
+	server := newTestServer(deps)
+	msg := `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"dict","arguments":{"sn":26,"testament":"nt"}}}`
+	responses := runMessages(t, server, msg)
+	if len(responses) != 1 {
+		t.Fatalf("want 1 response, got %d", len(responses))
+	}
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected result, got: %v", responses[0])
+	}
+	if result["isError"] == true {
+		t.Errorf("unexpected isError=true in result %v", result)
+	}
+	content := result["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, `"sn": "00026"`) {
+		t.Errorf("want JSON dict entry, got: %q", text)
+	}
+}
+
+func TestServe_ToolsCall_DictInvalidArgs(t *testing.T) {
+	deps := mcp.Dependencies{DictFetcher: &fakeDictFetcher{}, Timeout: 5 * time.Second}
+	server := newTestServer(deps)
+	for _, args := range []string{`{"sn":0}`, `{"sn":26,"testament":"xx"}`,
+		`{"sn":"H26","testament":"nt"}`, `{"sn":"X26"}`, `{"sn":"G"}`} {
+		msg := `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"dict","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] != true {
+			t.Errorf("args %s: want isError result, got %v", args, responses[0])
+		}
+	}
+}
+
+func TestServe_ToolsCall_DictPrefix(t *testing.T) {
+	deps := mcp.Dependencies{DictFetcher: &fakeDictFetcher{}, Timeout: 5 * time.Second}
+	server := newTestServer(deps)
+	for _, args := range []string{`{"sn":"G26"}`, `{"sn":"h26"}`, `{"sn":"26","testament":"ot"}`} {
+		msg := `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"dict","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] == true {
+			t.Errorf("args %s: want success, got %v", args, responses[0])
+		}
+	}
+}
+
+type fakeCommentaryFetcher struct {
+	last fhl.SCQuery
+}
+
+func (f *fakeCommentaryFetcher) FetchCommentary(_ context.Context, q fhl.SCQuery) (fhl.SCResponse, error) {
+	f.last = q
+	return fhl.SCResponse{
+		Status: "success", RecordCount: 1,
+		Records: []fhl.CommentaryRec{{Title: "串珠", BookName: "串珠", ComText: "創 1:2"}},
+	}, nil
+}
+
+func (f *fakeCommentaryFetcher) FetchCommentarySources(_ context.Context, _ bool) (fhl.SCValidBookResponse, error) {
+	return fhl.SCValidBookResponse{
+		Status: "success", RecordCount: 1,
+		Records: []fhl.CommentarySource{{ID: 4, Name: "串珠"}},
+	}, nil
+}
+
+func TestServe_ToolsCall_CommentarySources(t *testing.T) {
+	fake := &fakeCommentaryFetcher{}
+	server := newTestServer(mcp.Dependencies{CommentaryFetcher: fake, Timeout: 5 * time.Second})
+	msg := `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"commentary","arguments":{"book":1,"chapter":1,"verse":2,"sources":[4]}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected result %v", responses[0])
+	}
+	if len(fake.last.Sources) != 1 || fake.last.Sources[0] != 4 {
+		t.Errorf("unexpected sources %+v", fake.last.Sources)
+	}
+}
+
+func TestServe_ToolsCall_CommentaryListSources(t *testing.T) {
+	server := newTestServer(mcp.Dependencies{CommentaryFetcher: &fakeCommentaryFetcher{}, Timeout: 5 * time.Second})
+	msg := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"commentary","arguments":{"list_sources":true}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected result %v", responses[0])
+	}
+	content := result["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, `"name": "串珠"`) {
+		t.Errorf("want JSON source list, got: %q", text)
+	}
+
+	// Conflict: list_sources with book is an error.
+	msg = `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"commentary","arguments":{"list_sources":true,"book":1}}}`
+	responses = runMessages(t, server, msg)
+	result, ok = responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] != true {
+		t.Errorf("want isError for conflicting args, got %v", responses[0])
 	}
 }

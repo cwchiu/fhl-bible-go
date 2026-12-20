@@ -472,57 +472,6 @@ func TestRun_WordsHelp(t *testing.T) {
 	}
 }
 
-func TestRun_CommentarySourceFlag(t *testing.T) {
-	fake := &fakeCommentaryFetcher{response: fhl.SCResponse{
-		Status: "success", RecordCount: 1,
-		Records: []fhl.CommentaryRec{{Title: "串珠", BookName: "串珠", ComText: "創 1:2"}},
-	}}
-	var stdout bytes.Buffer
-	code := Run(context.Background(),
-		[]string{"commentary", "--book", "1", "--chapter", "1", "--verse", "2", "--source", "3,4"},
-		&stdout, &bytes.Buffer{}, Dependencies{CommentaryFetcher: fake})
-	if code != 0 {
-		t.Errorf("want exit 0, got %d", code)
-	}
-	if len(fake.last.Sources) != 2 || fake.last.Sources[0] != 3 || fake.last.Sources[1] != 4 {
-		t.Errorf("unexpected sources %+v", fake.last.Sources)
-	}
-}
-
-func TestRun_CommentaryListSources(t *testing.T) {
-	fake := &fakeCommentaryFetcher{sourcesResponse: fhl.SCValidBookResponse{
-		Status: "success", RecordCount: 2,
-		Records: []fhl.CommentarySource{{ID: 3, Name: "信望愛站註釋"}, {ID: 4, Name: "串珠"}},
-	}}
-	var stdout bytes.Buffer
-	code := Run(context.Background(),
-		[]string{"commentary", "--list-sources"},
-		&stdout, &bytes.Buffer{}, Dependencies{CommentaryFetcher: fake})
-	if code != 0 {
-		t.Errorf("want exit 0, got %d", code)
-	}
-	if !strings.Contains(stdout.String(), "串珠") || !strings.Contains(stdout.String(), "4") {
-		t.Errorf("want source list, got: %q", stdout.String())
-	}
-}
-
-func TestRun_CommentarySourceInvalidArgs(t *testing.T) {
-	tests := [][]string{
-		{"commentary", "--book", "1", "--chapter", "1", "--source", "3,3"}, // duplicate
-		{"commentary", "--book", "1", "--chapter", "1", "--source", "0"},   // not positive
-		{"commentary", "--book", "1", "--chapter", "1", "--source", "a"},   // not a number
-		{"commentary", "--list-sources", "--source", "4"},                  // conflict
-		{"commentary", "--list-sources", "--book", "1"},                    // conflict
-		{"commentary", "--list-sources", "--chapter", "1"},                 // conflict
-	}
-	for _, args := range tests {
-		code := Run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}, commentaryDeps())
-		if code != usageExitCode {
-			t.Errorf("%v: want exit %d, got %d", args, usageExitCode, code)
-		}
-	}
-}
-
 // --- search tests ---
 
 type fakeSearchFetcher struct {
@@ -639,5 +588,189 @@ func TestRun_SearchHelp(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "--query") {
 		t.Errorf("help must list --query flag, got: %q", stderr.String())
+	}
+}
+
+type fakeDictFetcher struct {
+	response fhl.SDResponse
+	err      error
+	last     fhl.SDQuery
+}
+
+func (f *fakeDictFetcher) FetchDict(_ context.Context, q fhl.SDQuery) (fhl.SDResponse, error) {
+	f.last = q
+	return f.response, f.err
+}
+
+func dictDeps() Dependencies {
+	return Dependencies{
+		DictFetcher: &fakeDictFetcher{
+			response: fhl.SDResponse{
+				Status:      "success",
+				RecordCount: 1,
+				Records: []fhl.DictRec{{
+					SN: "00026", DicText: "愛", DicType: fhl.DictNT, Original: "ἀγάπη",
+				}},
+			},
+		},
+	}
+}
+
+func TestRun_DictSuccess_Text(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"dict", "--sn", "26"},
+		&stdout, &stderr, dictDeps(),
+	)
+	if code != 0 {
+		t.Errorf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "ἀγάπη") {
+		t.Errorf("want original word in output, got: %q", stdout.String())
+	}
+}
+
+func TestRun_DictSuccess_OT_JSON(t *testing.T) {
+	fake := &fakeDictFetcher{response: fhl.SDResponse{Status: "success", RecordCount: 0}}
+	var stdout bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"dict", "--sn", "7225", "--testament", "ot", "--output", "json"},
+		&stdout, &bytes.Buffer{}, Dependencies{DictFetcher: fake},
+	)
+	if code != 0 {
+		t.Errorf("want exit 0, got %d", code)
+	}
+	if fake.last.Testament != fhl.DictOT || fake.last.SN != 7225 {
+		t.Errorf("unexpected query %+v", fake.last)
+	}
+	if !strings.HasPrefix(strings.TrimSpace(stdout.String()), "{") {
+		t.Errorf("want JSON object, got: %q", stdout.String())
+	}
+}
+
+func TestRun_DictNotFound_ExitZero(t *testing.T) {
+	deps := Dependencies{DictFetcher: &fakeDictFetcher{
+		response: fhl.SDResponse{Status: "success", RecordCount: 0}}}
+	var stdout bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"dict", "--sn", "99999"}, &stdout, &bytes.Buffer{}, deps)
+	if code != 0 {
+		t.Errorf("want exit 0 for not found, got %d", code)
+	}
+	if !strings.Contains(stdout.String(), "查無") {
+		t.Errorf("want not-found message, got: %q", stdout.String())
+	}
+}
+
+func TestRun_DictInvalidArgs(t *testing.T) {
+	tests := [][]string{
+		{"dict"},              // missing --sn
+		{"dict", "--sn", "0"}, // sn not positive
+		{"dict", "--sn", "26", "--testament", "xx"},  // bad testament
+		{"dict", "--sn", "H26", "--testament", "nt"}, // prefix/testament conflict
+		{"dict", "--sn", "G26", "--testament", "ot"}, // prefix/testament conflict
+		{"dict", "--sn", "X26"},                      // bad prefix
+		{"dict", "--sn", "G"},                        // missing number
+		{"dict", "--sn", "G0"},                       // not positive
+		{"dict", "--sn", "-26"},                      // negative
+		{"dict", "--sn", "26", "--output", "yaml"},   // bad format
+		{"dict", "--sn", "26", "extra"},              // positional
+	}
+	for _, args := range tests {
+		code := Run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}, Dependencies{})
+		if code != usageExitCode {
+			t.Errorf("%v: want exit %d, got %d", args, usageExitCode, code)
+		}
+	}
+}
+
+func TestRun_DictFetchError(t *testing.T) {
+	deps := Dependencies{DictFetcher: &fakeDictFetcher{err: errors.New("network error")}}
+	code := Run(context.Background(),
+		[]string{"dict", "--sn", "26"}, &bytes.Buffer{}, &bytes.Buffer{}, deps)
+	if code != 1 {
+		t.Errorf("want exit 1 for fetch error, got %d", code)
+	}
+}
+
+func TestRun_DictHelp(t *testing.T) {
+	code := Run(context.Background(),
+		[]string{"dict", "--help"}, &bytes.Buffer{}, &bytes.Buffer{}, Dependencies{})
+	if code != 0 {
+		t.Errorf("want exit 0 for dict --help, got %d", code)
+	}
+}
+
+func TestRun_DictPrefixSelectsTestament(t *testing.T) {
+	for _, tc := range []struct {
+		args      []string
+		testament int
+		sn        int
+	}{
+		{[]string{"dict", "--sn", "G26"}, fhl.DictNT, 26},
+		{[]string{"dict", "--sn", "h26"}, fhl.DictOT, 26},
+		{[]string{"dict", "--sn", "H26", "--testament", "ot"}, fhl.DictOT, 26},
+		{[]string{"dict", "--sn", "26"}, fhl.DictNT, 26},
+	} {
+		fake := &fakeDictFetcher{response: fhl.SDResponse{Status: "success", RecordCount: 0}}
+		code := Run(context.Background(), tc.args, &bytes.Buffer{}, &bytes.Buffer{},
+			Dependencies{DictFetcher: fake})
+		if code != 0 {
+			t.Errorf("%v: want exit 0, got %d", tc.args, code)
+		}
+		if fake.last.Testament != tc.testament || fake.last.SN != tc.sn {
+			t.Errorf("%v: query = %+v, want testament %d sn %d", tc.args, fake.last, tc.testament, tc.sn)
+		}
+	}
+}
+
+func TestRun_CommentarySourceFlag(t *testing.T) {
+	fake := &fakeCommentaryFetcher{response: fhl.SCResponse{
+		Status: "success", RecordCount: 1,
+		Records: []fhl.CommentaryRec{{Title: "串珠", BookName: "串珠", ComText: "創 1:2"}},
+	}}
+	var stdout bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"commentary", "--book", "1", "--chapter", "1", "--verse", "2", "--source", "3,4"},
+		&stdout, &bytes.Buffer{}, Dependencies{CommentaryFetcher: fake})
+	if code != 0 {
+		t.Errorf("want exit 0, got %d", code)
+	}
+	if len(fake.last.Sources) != 2 || fake.last.Sources[0] != 3 || fake.last.Sources[1] != 4 {
+		t.Errorf("unexpected sources %+v", fake.last.Sources)
+	}
+}
+
+func TestRun_CommentaryListSources(t *testing.T) {
+	fake := &fakeCommentaryFetcher{sourcesResponse: fhl.SCValidBookResponse{
+		Status: "success", RecordCount: 2,
+		Records: []fhl.CommentarySource{{ID: 3, Name: "信望愛站註釋"}, {ID: 4, Name: "串珠"}},
+	}}
+	var stdout bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"commentary", "--list-sources"},
+		&stdout, &bytes.Buffer{}, Dependencies{CommentaryFetcher: fake})
+	if code != 0 {
+		t.Errorf("want exit 0, got %d", code)
+	}
+	if !strings.Contains(stdout.String(), "串珠") || !strings.Contains(stdout.String(), "4") {
+		t.Errorf("want source list, got: %q", stdout.String())
+	}
+}
+
+func TestRun_CommentarySourceInvalidArgs(t *testing.T) {
+	tests := [][]string{
+		{"commentary", "--book", "1", "--chapter", "1", "--source", "3,3"}, // duplicate
+		{"commentary", "--book", "1", "--chapter", "1", "--source", "0"},   // not positive
+		{"commentary", "--book", "1", "--chapter", "1", "--source", "a"},   // not a number
+		{"commentary", "--list-sources", "--source", "4"},                  // conflict
+		{"commentary", "--list-sources", "--book", "1"},                    // conflict
+		{"commentary", "--list-sources", "--chapter", "1"},                 // conflict
+	}
+	for _, args := range tests {
+		code := Run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}, commentaryDeps())
+		if code != usageExitCode {
+			t.Errorf("%v: want exit %d, got %d", args, usageExitCode, code)
+		}
 	}
 }

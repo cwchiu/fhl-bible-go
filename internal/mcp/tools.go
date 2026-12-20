@@ -17,6 +17,7 @@ type Dependencies struct {
 	CommentaryFetcher   fhl.CommentaryFetcher
 	WordAnalysisFetcher fhl.WordAnalysisFetcher
 	SearchFetcher       fhl.SearchFetcher
+	DictFetcher         fhl.DictFetcher
 	Timeout             time.Duration
 }
 
@@ -117,6 +118,19 @@ func (ts *toolSet) list() []tool {
 				"required": []string{"query"},
 			},
 		},
+		{
+			Name:        "dict",
+			Description: "Fetch an original-language dictionary entry from FHL sd.php by Strong's number. Use G prefix for New Testament Greek (G26) and H prefix for Old Testament Hebrew (H26); the same number exists in both testaments (G26 agape vs H26 Abigail). Returns Chinese/English dictionary text and cognate words as JSON.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"sn":         map[string]any{"type": []string{"string", "integer"}, "description": "Strong's number: 'G26' (NT Greek) or 'H26' (OT Hebrew) preferred; a bare number uses testament"},
+					"testament":  map[string]any{"type": "string", "enum": []string{"nt", "ot"}, "description": "For bare sn numbers only: nt = Greek (default), ot = Hebrew. Must not conflict with a G/H prefix"},
+					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+				},
+				"required": []string{"sn"},
+			},
+		},
 	}
 }
 
@@ -140,6 +154,8 @@ func (ts *toolSet) call(ctx context.Context, name string, args json.RawMessage) 
 		return ts.callWords(reqCtx, args)
 	case "search":
 		return ts.callSearch(reqCtx, args)
+	case "dict":
+		return ts.callDict(reqCtx, args)
 	default:
 		return errorContent(fmt.Sprintf("unknown tool: %q", name)), true
 	}
@@ -387,6 +403,79 @@ func (ts *toolSet) callSearch(ctx context.Context, raw json.RawMessage) ([]textC
 	}
 	var buf bytes.Buffer
 	if err := output.RenderSearch(&buf, output.FormatJSON, query, resp); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- dict ---
+
+// strongRef accepts a Strong's number as JSON string ("G26", "H26", "26")
+// or bare JSON number (26) for backward compatibility.
+type strongRef string
+
+func (r *strongRef) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		*r = strongRef(s)
+		return nil
+	}
+	var n int
+	if err := json.Unmarshal(data, &n); err != nil {
+		return fmt.Errorf("sn must be a string like \"G26\"/\"H26\" or a positive number")
+	}
+	*r = strongRef(fmt.Sprintf("%d", n))
+	return nil
+}
+
+type dictArgs struct {
+	SN         strongRef `json:"sn"`
+	Testament  string    `json:"testament"`
+	Simplified bool      `json:"simplified"`
+}
+
+func (ts *toolSet) callDict(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
+	var a dictArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	testament := fhl.DictNT
+	switch a.Testament {
+	case "", "nt":
+	case "ot":
+		testament = fhl.DictOT
+	default:
+		return errorContent(fmt.Sprintf("unsupported testament %q (use nt or ot)", a.Testament)), true
+	}
+	refTestament, snNumber, prefixed, err := fhl.ParseStrongRef(string(a.SN))
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	if prefixed {
+		if a.Testament != "" && testament != refTestament {
+			return errorContent(fmt.Sprintf("sn %q conflicts with testament %q", string(a.SN), a.Testament)), true
+		}
+		testament = refTestament
+	}
+	query := fhl.SDQuery{
+		Testament:  testament,
+		SN:         snNumber,
+		Simplified: a.Simplified,
+	}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error()), true
+	}
+
+	fetcher := ts.deps.DictFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewDictClient(nil)
+	}
+	resp, err := fetcher.FetchDict(ctx, query)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	var buf bytes.Buffer
+	if err := output.RenderDict(&buf, output.FormatJSON, resp); err != nil {
 		return errorContent("render: " + err.Error()), true
 	}
 	return []textContent{{Type: "text", Text: buf.String()}}, false
