@@ -25,6 +25,7 @@ type Dependencies struct {
 	Fetcher             fhl.Fetcher
 	CommentaryFetcher   fhl.CommentaryFetcher
 	WordAnalysisFetcher fhl.WordAnalysisFetcher
+	SearchFetcher       fhl.SearchFetcher
 	DictFetcher         fhl.DictFetcher
 	Logger              *slog.Logger
 	Stdin               io.Reader // nil falls back to os.Stdin (used by mcp command)
@@ -48,6 +49,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return runCommentary(ctx, args[1:], stdout, stderr, deps)
 	case "words":
 		return runWordAnalysis(ctx, args[1:], stdout, stderr, deps)
+	case "search":
+		return runSearch(ctx, args[1:], stdout, stderr, deps)
 	case "dict":
 		return runDict(ctx, args[1:], stdout, stderr, deps)
 	case "mcp":
@@ -145,8 +148,9 @@ func printRootUsage(w io.Writer) {
 Commands:
   books        List all 66 Bible book IDs and names
   commentary   Fetch commentary for a Bible verse from FHL sc.php
-  dict         Fetch original-language dictionary entry from FHL sd.php
   mcp          Start an MCP stdio server exposing all commands as tools
+  search       Search Bible verses by keyword or Strong's number via FHL se.php
+  dict         Fetch original-language dictionary entry from FHL sd.php
   verse        Fetch Bible verses from the FHL qb.php API
   words        Fetch word analysis for a Bible verse from FHL qp.php
 
@@ -318,6 +322,141 @@ func runCommentary(ctx context.Context, args []string, stdout, stderr io.Writer,
 	}
 	if err := output.RenderCommentary(stdout, *format, response); err != nil {
 		fmt.Fprintf(stderr, "error: render commentary: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runSearch(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
+	fs := flag.NewFlagSet("search", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: fhl-bible-go search [flags]")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Search Bible verses by keyword or Strong's number via the FHL se.php API.")
+		fmt.Fprintln(stderr, "With --orig greek or hebrew, --query must be a positive Strong's number.")
+		fmt.Fprintln(stderr, "Use --from-book and --to-book together to limit the search to a book range (IDs 1-66).")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Flags:")
+		fs.PrintDefaults()
+	}
+
+	queryText := fs.String("query", "", "Search keyword, or Strong's number with --orig greek/hebrew (required)")
+	orig := fs.String("orig", "keyword", "Search mode: keyword, greek, or hebrew")
+	version := fs.String("version", "unv", "FHL Bible version code")
+	rangeName := fs.String("range", "all", "Search range: all, nt, or ot (use --from-book/--to-book for a custom range)")
+	fromBook := fs.Int("from-book", 0, "First book ID 1-66 (must be used with --to-book)")
+	toBook := fs.Int("to-book", 0, "Last book ID 1-66 (must be used with --from-book)")
+	limit := fs.Int("limit", 100, "Maximum records to return (0 = no limit parameter, API returns all matches)")
+	offset := fs.Int("offset", 0, "Records to skip")
+	countOnly := fs.Bool("count-only", false, "Print only the total number of matches")
+	indexOnly := fs.Bool("index-only", false, "Print only verse references, without verse text")
+	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
+	format := fs.String("output", output.FormatText, "Output format: text or json")
+	timeout := fs.Duration("timeout", 15*time.Second, "Request timeout (e.g. 10s, 1m)")
+	verbose := fs.Bool("verbose", false, "Write debug logs to stderr")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return usageExitCode
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "error: search does not accept positional arguments")
+		fs.Usage()
+		return usageExitCode
+	}
+	if *format != output.FormatText && *format != output.FormatJSON {
+		fmt.Fprintf(stderr, "error: unsupported output format %q\n", *format)
+		return usageExitCode
+	}
+	if *timeout <= 0 {
+		fmt.Fprintln(stderr, "error: timeout must be positive")
+		return usageExitCode
+	}
+
+	var origCode int
+	switch *orig {
+	case "keyword":
+		origCode = fhl.SearchKeyword
+	case "greek":
+		origCode = fhl.SearchGreek
+	case "hebrew":
+		origCode = fhl.SearchHebrew
+	default:
+		fmt.Fprintf(stderr, "error: unsupported orig %q (use keyword, greek, or hebrew)\n", *orig)
+		return usageExitCode
+	}
+
+	var rangeCode int
+	switch *rangeName {
+	case "all":
+		rangeCode = fhl.SearchRangeAll
+	case "nt":
+		rangeCode = fhl.SearchRangeNT
+	case "ot":
+		rangeCode = fhl.SearchRangeOT
+	default:
+		fmt.Fprintf(stderr, "error: unsupported range %q (use all, nt, or ot)\n", *rangeName)
+		return usageExitCode
+	}
+	if (*fromBook == 0) != (*toBook == 0) {
+		fmt.Fprintln(stderr, "error: --from-book and --to-book must be used together")
+		return usageExitCode
+	}
+	if *fromBook != 0 {
+		if rangeCode != fhl.SearchRangeAll {
+			fmt.Fprintln(stderr, "error: --range conflicts with --from-book/--to-book")
+			return usageExitCode
+		}
+		rangeCode = fhl.SearchRangeBooks
+	}
+
+	query := fhl.SEQuery{
+		Version:    *version,
+		Orig:       origCode,
+		Query:      *queryText,
+		Range:      rangeCode,
+		RangeFrom:  *fromBook,
+		RangeTo:    *toBook,
+		Limit:      *limit,
+		Offset:     *offset,
+		Simplified: *simplified,
+		CountOnly:  *countOnly,
+		IndexOnly:  *indexOnly,
+	}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+
+	logger := deps.Logger
+	if logger == nil {
+		level := slog.LevelInfo
+		if *verbose {
+			level = slog.LevelDebug
+		}
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+
+	fetcher := deps.SearchFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewSearchClient(nil)
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, *timeout)
+	defer cancel()
+
+	logger.Debug("searching FHL se verses", "query", query.Query, "orig", query.Orig, "version", query.Version)
+
+	response, err := fetcher.FetchSearch(reqCtx, query)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if err := output.RenderSearch(stdout, *format, query, response); err != nil {
+		fmt.Fprintf(stderr, "error: render output: %v\n", err)
 		return 1
 	}
 	return 0
@@ -533,6 +672,7 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		Fetcher:             deps.Fetcher,
 		CommentaryFetcher:   deps.CommentaryFetcher,
 		WordAnalysisFetcher: deps.WordAnalysisFetcher,
+		SearchFetcher:       deps.SearchFetcher,
 		DictFetcher:         deps.DictFetcher,
 		Timeout:             *timeout,
 	}
