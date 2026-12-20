@@ -94,3 +94,33 @@ func TestRenderCommentary_Text_MultipleRecords(t *testing.T) {
 		t.Errorf("want both titles in output, got: %q", got)
 	}
 }
+
+func TestRenderCommentarySources(t *testing.T) {
+	resp := fhl.SCValidBookResponse{
+		Status:      "success",
+		RecordCount: 2,
+		Records: []fhl.CommentarySource{
+			{ID: 3, Name: "信望愛站註釋"},
+			{ID: 4, Name: "串珠"},
+		},
+	}
+	var buf bytes.Buffer
+	if err := output.RenderCommentarySources(&buf, output.FormatText, resp); err != nil {
+		t.Fatalf("RenderCommentarySources: %v", err)
+	}
+	if !strings.Contains(buf.String(), "4\t串珠") {
+		t.Errorf("want id/name list, got: %q", buf.String())
+	}
+
+	buf.Reset()
+	if err := output.RenderCommentarySources(&buf, output.FormatJSON, resp); err != nil {
+		t.Fatalf("RenderCommentarySources JSON: %v", err)
+	}
+	if !strings.Contains(buf.String(), `"name": "串珠"`) {
+		t.Errorf("want JSON source list, got: %q", buf.String())
+	}
+
+	if err := output.RenderCommentarySources(&bytes.Buffer{}, "yaml", resp); err == nil {
+		t.Error("want error for unsupported format")
+	}
+}

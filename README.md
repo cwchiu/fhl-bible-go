@@ -96,6 +96,15 @@ Available `--version` codes (run `verse --help` to see the full list):
 
 # JSON output
 .\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10 --output json
+
+# List valid commentary sources (IDs for --source)
+.\fhl-bible-go.exe commentary --list-sources
+
+# Cross-references only (source 4 = 串珠)
+.\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 2 --source 4
+
+# Multiple sources
+.\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10 --source 3,4
 ```
 
 | Flag | Default | Description |
@@ -103,6 +112,8 @@ Available `--version` codes (run `verse --help` to see the full list):
 | `--book` | required | Bible book ID (1–66). Use `books` command for IDs. |
 | `--chapter` | required | Chapter number. |
 | `--verse` | `0` | Verse number (`0` = whole chapter section). |
+| `--source` | (default set) | Commentary source IDs, comma-separated (e.g. `3,4`; `4` = 串珠). |
+| `--list-sources` | false | List valid commentary sources and exit (cannot combine with other location flags). |
 | `--simplified` | false | Simplified Chinese. |
 | `--output` | `text` | `text` or `json`. |
 | `--timeout` | `15s` | Whole-request deadline. |
@@ -210,7 +221,7 @@ On Windows, use the full path:
 |---|---|
 | `verse` | Fetch Bible verses. Args: `book` (int), `chapter` (int), `verse`? (string), `version`? (string), `simplified`? (bool), `strong`? (bool) |
 | `books` | List all 66 books. No required args. |
-| `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `simplified`? (bool) |
+| `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `sources`? (int array, e.g. `[4]` = 串珠), `list_sources`? (bool, list valid sources as JSON), `simplified`? (bool) |
 | `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
 
 ## Docker

@@ -122,3 +122,24 @@ func TestCommentaryClient_FetchCommentary_InvalidQuery(t *testing.T) {
 		t.Error("want error for invalid query")
 	}
 }
+
+func TestCommentaryClient_FetchCommentarySources(t *testing.T) {
+	var gotQuery url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"status":"success","record_count":2,"record":[{"id":3,"name":"信望愛站註釋"},{"id":4,"name":"串珠"}]}`))
+	}))
+	defer server.Close()
+
+	got, err := commentaryClientForTest(server).FetchCommentarySources(context.Background(), false)
+	if err != nil {
+		t.Fatalf("FetchCommentarySources: %v", err)
+	}
+	if gotQuery.Get("validbook") != "1" {
+		t.Errorf("validbook param missing: %v", gotQuery)
+	}
+	if len(got.Records) != 2 || got.Records[1].ID != 4 || got.Records[1].Name != "串珠" {
+		t.Errorf("unexpected sources %+v", got.Records)
+	}
+}

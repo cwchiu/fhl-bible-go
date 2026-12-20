@@ -528,3 +528,59 @@ func min(a, b int) int {
 	}
 	return b
 }
+
+type fakeCommentaryFetcher struct {
+	last fhl.SCQuery
+}
+
+func (f *fakeCommentaryFetcher) FetchCommentary(_ context.Context, q fhl.SCQuery) (fhl.SCResponse, error) {
+	f.last = q
+	return fhl.SCResponse{
+		Status: "success", RecordCount: 1,
+		Records: []fhl.CommentaryRec{{Title: "串珠", BookName: "串珠", ComText: "創 1:2"}},
+	}, nil
+}
+
+func (f *fakeCommentaryFetcher) FetchCommentarySources(_ context.Context, _ bool) (fhl.SCValidBookResponse, error) {
+	return fhl.SCValidBookResponse{
+		Status: "success", RecordCount: 1,
+		Records: []fhl.CommentarySource{{ID: 4, Name: "串珠"}},
+	}, nil
+}
+
+func TestServe_ToolsCall_CommentarySources(t *testing.T) {
+	fake := &fakeCommentaryFetcher{}
+	server := newTestServer(mcp.Dependencies{CommentaryFetcher: fake, Timeout: 5 * time.Second})
+	msg := `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"commentary","arguments":{"book":1,"chapter":1,"verse":2,"sources":[4]}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected result %v", responses[0])
+	}
+	if len(fake.last.Sources) != 1 || fake.last.Sources[0] != 4 {
+		t.Errorf("unexpected sources %+v", fake.last.Sources)
+	}
+}
+
+func TestServe_ToolsCall_CommentaryListSources(t *testing.T) {
+	server := newTestServer(mcp.Dependencies{CommentaryFetcher: &fakeCommentaryFetcher{}, Timeout: 5 * time.Second})
+	msg := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"commentary","arguments":{"list_sources":true}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected result %v", responses[0])
+	}
+	content := result["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, `"name": "串珠"`) {
+		t.Errorf("want JSON source list, got: %q", text)
+	}
+
+	// Conflict: list_sources with book is an error.
+	msg = `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"commentary","arguments":{"list_sources":true,"book":1}}}`
+	responses = runMessages(t, server, msg)
+	result, ok = responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] != true {
+		t.Errorf("want isError for conflicting args, got %v", responses[0])
+	}
+}

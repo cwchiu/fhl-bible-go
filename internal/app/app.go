@@ -243,14 +243,17 @@ func runCommentary(ctx context.Context, args []string, stdout, stderr io.Writer,
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Fetch commentary for a Bible verse from the FHL sc.php API.")
 		fmt.Fprintln(stderr, "The --book flag uses the same IDs as the books command (1-66).")
+		fmt.Fprintln(stderr, "Use --list-sources to list commentary source IDs for --source (e.g. 4 = 串珠).")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Flags:")
 		fs.PrintDefaults()
 	}
 
-	book := fs.Int("book", 0, "Bible book ID (1-66, required)")
-	chapter := fs.Int("chapter", 0, "Chapter number (required)")
+	book := fs.Int("book", 0, "Bible book ID (1-66, required unless --list-sources)")
+	chapter := fs.Int("chapter", 0, "Chapter number (required unless --list-sources)")
 	verse := fs.Int("verse", 0, "Verse number (0 = whole chapter section, default 0)")
+	source := fs.String("source", "", "Commentary source IDs, comma-separated (e.g. 3,4); omit for the default set")
+	listSources := fs.Bool("list-sources", false, "List valid commentary sources and exit")
 	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
 	format := fs.String("output", output.FormatText, "Output format: text or json")
 	timeout := fs.Duration("timeout", 15*time.Second, "Request timeout (e.g. 10s, 1m)")
@@ -276,15 +279,28 @@ func runCommentary(ctx context.Context, args []string, stdout, stderr io.Writer,
 		return usageExitCode
 	}
 
+	sources, err := parseSourceIDs(*source)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	if *listSources && (len(sources) > 0 || *book != 0 || *chapter != 0 || *verse != 0) {
+		fmt.Fprintln(stderr, "error: --list-sources cannot be combined with --source, --book, --chapter, or --verse")
+		return usageExitCode
+	}
+
 	query := fhl.SCQuery{
 		Book:       *book,
 		Chapter:    *chapter,
 		Verse:      *verse,
+		Sources:    sources,
 		Simplified: *simplified,
 	}
-	if err := query.Validate(); err != nil {
-		fmt.Fprintf(stderr, "error: %v\n", err)
-		return usageExitCode
+	if !*listSources {
+		if err := query.Validate(); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return usageExitCode
+		}
 	}
 
 	logger := deps.Logger
@@ -304,8 +320,22 @@ func runCommentary(ctx context.Context, args []string, stdout, stderr io.Writer,
 	reqCtx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
 
+	if *listSources {
+		logger.Debug("fetching FHL sc valid commentary sources")
+		sourcesResponse, err := fetcher.FetchCommentarySources(reqCtx, *simplified)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if err := output.RenderCommentarySources(stdout, *format, sourcesResponse); err != nil {
+			fmt.Fprintf(stderr, "error: render output: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+
 	logger.Debug("fetching FHL sc commentary",
-		"book", query.Book, "chapter", query.Chapter, "verse", query.Verse)
+		"book", query.Book, "chapter", query.Chapter, "verse", query.Verse, "sources", query.Sources)
 
 	response, err := fetcher.FetchCommentary(reqCtx, query)
 	if err != nil {
@@ -317,6 +347,26 @@ func runCommentary(ctx context.Context, args []string, stdout, stderr io.Writer,
 		return 1
 	}
 	return 0
+}
+
+// parseSourceIDs parses a comma-separated commentary source ID list such as
+// "3,4". An empty string yields no sources (API default set). Duplicate IDs
+// are rejected by SCQuery.Validate.
+func parseSourceIDs(value string) ([]int, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	parts := strings.Split(value, ",")
+	sources := make([]int, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 1 || strconv.Itoa(n) != part {
+			return nil, fmt.Errorf("invalid source ID %q: must be comma-separated positive integers", part)
+		}
+		sources = append(sources, n)
+	}
+	return sources, nil
 }
 
 func runBooks(args []string, stdout, stderr io.Writer) int {

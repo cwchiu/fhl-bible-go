@@ -4,16 +4,33 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 const scEndpoint = "https://bible.fhl.net/json/sc.php"
 
 // SCQuery contains the supported sc.php request parameters.
 type SCQuery struct {
-	Book       int  // 1-66; resolved to Engs internally
-	Chapter    int  // positive
-	Verse      int  // 0 = whole chapter section; positive = specific verse
+	Book    int   // 1-66; resolved to Engs internally
+	Chapter int   // positive
+	Verse   int   // 0 = whole chapter section; positive = specific verse
+	Sources []int // commentary source IDs (sc.php book param, e.g. 4=串珠);
+	// empty omits the book parameter and keeps the API default set
 	Simplified bool // false=traditional (gb=0), true=simplified (gb=1)
+}
+
+// CommentarySource is one valid commentary source from sc.php?validbook=1.
+type CommentarySource struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
+// SCValidBookResponse is the sc.php?validbook=1 response listing the valid
+// commentary sources. It cannot be combined with other parameters.
+type SCValidBookResponse struct {
+	Status      string             `json:"status,omitempty"`
+	RecordCount int                `json:"record_count"`
+	Records     []CommentarySource `json:"record"`
 }
 
 // SCResponse is the documented successful response from FHL sc.php.
@@ -33,8 +50,8 @@ type CommentaryRec struct {
 }
 
 // SCNavRef is the navigation reference embedded in sc.php prev/next.
-// The "book" field in FHL responses is always an empty string; only
-// engs, chap, and sec are reliable.
+// The "book" field is empty for the default source set and carries the
+// source ID (e.g. "4" for 串珠) when a single source is selected.
 type SCNavRef struct {
 	Book    string `json:"book"`
 	English string `json:"engs"`
@@ -52,6 +69,16 @@ func (q SCQuery) Validate() error {
 	}
 	if q.Verse < 0 {
 		return fmt.Errorf("%w: verse must be 0 (whole section) or positive", ErrInvalidCommentaryQuery)
+	}
+	seen := make(map[int]bool, len(q.Sources))
+	for _, source := range q.Sources {
+		if source < 1 {
+			return fmt.Errorf("%w: source IDs must be positive", ErrInvalidCommentaryQuery)
+		}
+		if seen[source] {
+			return fmt.Errorf("%w: duplicate source ID %d", ErrInvalidCommentaryQuery, source)
+		}
+		seen[source] = true
 	}
 	return nil
 }
@@ -72,6 +99,13 @@ func (q SCQuery) URL() (*url.URL, error) {
 func (q SCQuery) urlForEndpoint(endpoint *url.URL) *url.URL {
 	u := *endpoint
 	values := u.Query()
+	if len(q.Sources) > 0 {
+		ids := make([]string, len(q.Sources))
+		for i, source := range q.Sources {
+			ids[i] = strconv.Itoa(source)
+		}
+		values.Set("book", strings.Join(ids, ","))
+	}
 	values.Set("engs", AllBooks[q.Book-1].Engs)
 	values.Set("chap", strconv.Itoa(q.Chapter))
 	values.Set("sec", strconv.Itoa(q.Verse))
@@ -98,6 +132,47 @@ func ValidateSCResponse(response SCResponse) error {
 		}
 		if rec.ComText == "" {
 			return fmt.Errorf("%w: record %d: com_text is empty", ErrInvalidSCResponse, i)
+		}
+	}
+	return nil
+}
+
+// ValidBookURL builds the sc.php?validbook=1 URL listing valid commentary
+// sources. Per the API documentation it cannot be combined with other
+// parameters except gb.
+func ValidBookURL(simplified bool) (*url.URL, error) {
+	endpoint, err := url.Parse(scEndpoint)
+	if err != nil {
+		return nil, fmt.Errorf("parse FHL sc endpoint: %w", err)
+	}
+	return validBookURLForEndpoint(endpoint, simplified), nil
+}
+
+func validBookURLForEndpoint(endpoint *url.URL, simplified bool) *url.URL {
+	u := *endpoint
+	values := u.Query()
+	values.Set("validbook", "1")
+	values.Set("gb", boolParameter(simplified))
+	u.RawQuery = values.Encode()
+	return &u
+}
+
+// ValidateSCValidBookResponse verifies the sc.php?validbook=1 contract.
+// The status field is tolerated when absent but must be "success" if present.
+func ValidateSCValidBookResponse(response SCValidBookResponse) error {
+	if response.Status != "" && response.Status != "success" {
+		return fmt.Errorf("%w: got %q", ErrAPIStatus, response.Status)
+	}
+	if response.RecordCount < 0 || response.RecordCount != len(response.Records) {
+		return fmt.Errorf("%w: record_count %d does not match %d records",
+			ErrInvalidSCResponse, response.RecordCount, len(response.Records))
+	}
+	for i, rec := range response.Records {
+		if rec.ID < 1 {
+			return fmt.Errorf("%w: record %d: id must be positive", ErrInvalidSCResponse, i)
+		}
+		if rec.Name == "" {
+			return fmt.Errorf("%w: record %d: name is empty", ErrInvalidSCResponse, i)
 		}
 	}
 	return nil
