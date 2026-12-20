@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cwchiu/fhl-bible-go/internal/buildinfo"
 	"github.com/cwchiu/fhl-bible-go/internal/fhl"
 	"github.com/cwchiu/fhl-bible-go/internal/mcp"
 	"github.com/cwchiu/fhl-bible-go/internal/output"
@@ -38,6 +39,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return usageExitCode
 	}
 	switch args[0] {
+	case "--version", "-v":
+		fmt.Fprintln(stdout, buildinfo.Line())
+		return 0
 	case "help", "-h", "--help":
 		printRootUsage(stdout)
 		return 0
@@ -53,8 +57,6 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return runSearch(ctx, args[1:], stdout, stderr, deps)
 	case "dict":
 		return runDict(ctx, args[1:], stdout, stderr, deps)
-	case "versions":
-		return runVersions(args[1:], stdout, stderr)
 	case "mcp":
 		return runMCP(ctx, args[1:], stdout, stderr, deps)
 	default:
@@ -154,10 +156,10 @@ Commands:
   search       Search Bible verses by keyword or Strong's number via FHL se.php
   dict         Fetch original-language dictionary entry from FHL sd.php
   verse        Fetch Bible verses from the FHL qb.php API
-  versions     List Bible translation version codes by category
   words        Fetch word analysis for a Bible verse from FHL qp.php
 
 Run "fhl-bible-go <command> --help" for available flags.
+Run "fhl-bible-go --version" (or -v) to show the program version.
 `)
 }
 
@@ -654,47 +656,6 @@ func runBooks(args []string, stdout, stderr io.Writer) int {
 	}
 	if err := output.RenderBooks(stdout, *format, fhl.AllBooks); err != nil {
 		fmt.Fprintf(stderr, "error: render books: %v\n", err)
-		return 1
-	}
-	return 0
-}
-
-func runVersions(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("versions", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: fhl-bible-go versions [--category 分類] [--output text|json]")
-		fmt.Fprintln(stderr)
-		fmt.Fprintln(stderr, "List Bible translation version codes grouped by category.")
-		fmt.Fprintf(stderr, "Categories: %s\n", strings.Join(fhl.VersionCategories(), ", "))
-		fmt.Fprintln(stderr)
-		fmt.Fprintln(stderr, "Flags:")
-		fs.PrintDefaults()
-	}
-	category := fs.String("category", "", "Only list versions in this category")
-	format := fs.String("output", output.FormatText, "Output format: text or json")
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
-		return usageExitCode
-	}
-	if fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "error: versions does not accept positional arguments")
-		fs.Usage()
-		return usageExitCode
-	}
-	if *format != output.FormatText && *format != output.FormatJSON {
-		fmt.Fprintf(stderr, "error: unsupported output format %q\n", *format)
-		return usageExitCode
-	}
-	versions, ok := fhl.FilterVersions(*category)
-	if !ok {
-		fmt.Fprintf(stderr, "error: unknown category %q (valid: %s)\n", *category, strings.Join(fhl.VersionCategories(), ", "))
-		return usageExitCode
-	}
-	if err := output.RenderVersions(stdout, *format, versions); err != nil {
-		fmt.Fprintf(stderr, "error: render versions: %v\n", err)
 		return 1
 	}
 	return 0
