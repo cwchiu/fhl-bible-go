@@ -566,12 +566,26 @@ func TestServe_ToolsCall_Dict(t *testing.T) {
 func TestServe_ToolsCall_DictInvalidArgs(t *testing.T) {
 	deps := mcp.Dependencies{DictFetcher: &fakeDictFetcher{}, Timeout: 5 * time.Second}
 	server := newTestServer(deps)
-	for _, args := range []string{`{"sn":0}`, `{"sn":26,"testament":"xx"}`} {
+	for _, args := range []string{`{"sn":0}`, `{"sn":26,"testament":"xx"}`,
+		`{"sn":"H26","testament":"nt"}`, `{"sn":"X26"}`, `{"sn":"G"}`} {
 		msg := `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"dict","arguments":` + args + `}}`
 		responses := runMessages(t, server, msg)
 		result, ok := responses[0]["result"].(map[string]any)
 		if !ok || result["isError"] != true {
 			t.Errorf("args %s: want isError result, got %v", args, responses[0])
+		}
+	}
+}
+
+func TestServe_ToolsCall_DictPrefix(t *testing.T) {
+	deps := mcp.Dependencies{DictFetcher: &fakeDictFetcher{}, Timeout: 5 * time.Second}
+	server := newTestServer(deps)
+	for _, args := range []string{`{"sn":"G26"}`, `{"sn":"h26"}`, `{"sn":"26","testament":"ot"}`} {
+		msg := `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"dict","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] == true {
+			t.Errorf("args %s: want success, got %v", args, responses[0])
 		}
 	}
 }

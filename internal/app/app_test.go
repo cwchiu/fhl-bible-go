@@ -540,9 +540,15 @@ func TestRun_DictInvalidArgs(t *testing.T) {
 	tests := [][]string{
 		{"dict"},              // missing --sn
 		{"dict", "--sn", "0"}, // sn not positive
-		{"dict", "--sn", "26", "--testament", "xx"}, // bad testament
-		{"dict", "--sn", "26", "--output", "yaml"},  // bad format
-		{"dict", "--sn", "26", "extra"},             // positional
+		{"dict", "--sn", "26", "--testament", "xx"},  // bad testament
+		{"dict", "--sn", "H26", "--testament", "nt"}, // prefix/testament conflict
+		{"dict", "--sn", "G26", "--testament", "ot"}, // prefix/testament conflict
+		{"dict", "--sn", "X26"},                      // bad prefix
+		{"dict", "--sn", "G"},                        // missing number
+		{"dict", "--sn", "G0"},                       // not positive
+		{"dict", "--sn", "-26"},                      // negative
+		{"dict", "--sn", "26", "--output", "yaml"},   // bad format
+		{"dict", "--sn", "26", "extra"},              // positional
 	}
 	for _, args := range tests {
 		code := Run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}, Dependencies{})
@@ -566,5 +572,28 @@ func TestRun_DictHelp(t *testing.T) {
 		[]string{"dict", "--help"}, &bytes.Buffer{}, &bytes.Buffer{}, Dependencies{})
 	if code != 0 {
 		t.Errorf("want exit 0 for dict --help, got %d", code)
+	}
+}
+
+func TestRun_DictPrefixSelectsTestament(t *testing.T) {
+	for _, tc := range []struct {
+		args      []string
+		testament int
+		sn        int
+	}{
+		{[]string{"dict", "--sn", "G26"}, fhl.DictNT, 26},
+		{[]string{"dict", "--sn", "h26"}, fhl.DictOT, 26},
+		{[]string{"dict", "--sn", "H26", "--testament", "ot"}, fhl.DictOT, 26},
+		{[]string{"dict", "--sn", "26"}, fhl.DictNT, 26},
+	} {
+		fake := &fakeDictFetcher{response: fhl.SDResponse{Status: "success", RecordCount: 0}}
+		code := Run(context.Background(), tc.args, &bytes.Buffer{}, &bytes.Buffer{},
+			Dependencies{DictFetcher: fake})
+		if code != 0 {
+			t.Errorf("%v: want exit 0, got %d", tc.args, code)
+		}
+		if fake.last.Testament != tc.testament || fake.last.SN != tc.sn {
+			t.Errorf("%v: query = %+v, want testament %d sn %d", tc.args, fake.last, tc.testament, tc.sn)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 const sdEndpoint = "https://bible.fhl.net/json/sd.php"
@@ -112,4 +113,30 @@ func ValidateSDResponse(response SDResponse, query SDQuery) error {
 		}
 	}
 	return nil
+}
+
+// ParseStrongRef parses a Strong's number reference: "G26" (New Testament
+// Greek), "H26" (Old Testament Hebrew), or a bare number "26". Prefixes are
+// case-insensitive. It returns the testament (DictNT/DictOT; DictNT for a
+// bare number), the numeric part, and whether an explicit G/H prefix was
+// given. The same number exists in both testaments (G26 agape vs H26
+// Abigail), so callers should prefer the prefixed form.
+func ParseStrongRef(ref string) (testament, sn int, prefixed bool, err error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return 0, 0, false, fmt.Errorf("%w: sn is required (e.g. G26 or H26)", ErrInvalidDictQuery)
+	}
+	testament = DictNT
+	digits := ref
+	switch ref[0] {
+	case 'G', 'g':
+		prefixed, digits = true, ref[1:]
+	case 'H', 'h':
+		testament, prefixed, digits = DictOT, true, ref[1:]
+	}
+	n, convErr := strconv.Atoi(digits)
+	if convErr != nil || n < 1 || strconv.Itoa(n) != digits {
+		return 0, 0, false, fmt.Errorf("%w: sn %q is not a valid Strong's number (use G26, H26, or a positive number)", ErrInvalidDictQuery, ref)
+	}
+	return testament, n, prefixed, nil
 }

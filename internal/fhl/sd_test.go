@@ -120,3 +120,35 @@ func TestValidateSDResponse(t *testing.T) {
 		t.Errorf("want ErrInvalidSDResponse for empty csn, got %v", err)
 	}
 }
+
+func TestParseStrongRef(t *testing.T) {
+	for _, tc := range []struct {
+		ref       string
+		testament int
+		sn        int
+		prefixed  bool
+		wantErr   bool
+	}{
+		{"G26", DictNT, 26, true, false},
+		{"h7225", DictOT, 7225, true, false},
+		{"26", DictNT, 26, false, false},
+		{"", 0, 0, false, true},
+		{"G", 0, 0, false, true},
+		{"G0", 0, 0, false, true},
+		{"X26", 0, 0, false, true},
+		{"G026", 0, 0, false, true},
+		{"-26", 0, 0, false, true},
+	} {
+		testament, sn, prefixed, err := ParseStrongRef(tc.ref)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("ParseStrongRef(%q): want error", tc.ref)
+			}
+			continue
+		}
+		if err != nil || testament != tc.testament || sn != tc.sn || prefixed != tc.prefixed {
+			t.Errorf("ParseStrongRef(%q) = %d,%d,%v,%v; want %d,%d,%v",
+				tc.ref, testament, sn, prefixed, err, tc.testament, tc.sn, tc.prefixed)
+		}
+	}
+}

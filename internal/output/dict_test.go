@@ -31,7 +31,7 @@ func TestRenderDict_Text(t *testing.T) {
 		t.Fatalf("RenderDict: %v", err)
 	}
 	out := buf.String()
-	for _, want := range []string{"ἀγάπη", "SNG00026", "源自 SNG00025", "from 25",
+	for _, want := range []string{"ἀγάπη（SNG00026，新約希臘文）", "源自 SNG00025", "from 25",
 		"同源字", "ἀγαπάω", "SNG00025", "143"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
@@ -66,5 +66,34 @@ func TestRenderDict_JSON(t *testing.T) {
 func TestRenderDict_BadFormat(t *testing.T) {
 	if err := RenderDict(&bytes.Buffer{}, "yaml", dictResponse()); err == nil {
 		t.Error("want error for unsupported format")
+	}
+}
+
+func TestRenderDict_TextOT(t *testing.T) {
+	resp := fhl.SDResponse{
+		Status:      "success",
+		RecordCount: 1,
+		Records: []fhl.DictRec{{
+			SN:       "00026",
+			DicText:  "26 Abiygayil\r\n源自 SNH00001\r\n",
+			DicType:  fhl.DictOT,
+			Original: "אֲבִיגַיִל",
+			SameWords: []fhl.SameWord{
+				{Word: "אָב", CSN: "00001", CCount: "1211", Explain: "父親"},
+			},
+		}},
+	}
+	var buf bytes.Buffer
+	if err := RenderDict(&buf, FormatText, resp); err != nil {
+		t.Fatalf("RenderDict: %v", err)
+	}
+	out := buf.String()
+	for _, want := range []string{"אֲבִיגַיִל（SNH00026，舊約希伯來文）", "（SNH00001）"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "SNG00026") || strings.Contains(out, "新約") {
+		t.Errorf("OT output must not use SNG/NT label:\n%s", out)
 	}
 }

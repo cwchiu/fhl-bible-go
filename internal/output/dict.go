@@ -37,7 +37,8 @@ func renderDictText(w io.Writer, response fhl.SDResponse) error {
 		if header == "" {
 			header = rec.SN
 		}
-		if _, err := fmt.Fprintf(w, "%s（SNG%s）\n", header, rec.SN); err != nil {
+		prefix, label := dictPrefix(rec.DicType)
+		if _, err := fmt.Fprintf(w, "%s（%s%s，%s）\n", header, prefix, rec.SN, label); err != nil {
 			return err
 		}
 		if rec.DicText != "" {
@@ -55,7 +56,7 @@ func renderDictText(w io.Writer, response fhl.SDResponse) error {
 				return err
 			}
 			for _, same := range rec.SameWords {
-				line := fmt.Sprintf("  %s（SNG%s）", same.Word, same.CSN)
+				line := fmt.Sprintf("  %s（%s%s）", same.Word, prefix, same.CSN)
 				if same.CCount != "" {
 					line += fmt.Sprintf(" 出現 %s 次", same.CCount)
 				}
@@ -83,4 +84,13 @@ func renderDictJSON(writer io.Writer, response fhl.SDResponse) error {
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
 	return enc.Encode(response)
+}
+
+// dictPrefix maps an sd.php dic_type to its Strong's prefix and label:
+// 0 = New Testament Greek (SNG), 1 = Old Testament Hebrew (SNH).
+func dictPrefix(dicType int) (prefix, label string) {
+	if dicType == fhl.DictOT {
+		return "SNH", "舊約希伯來文"
+	}
+	return "SNG", "新約希臘文"
 }

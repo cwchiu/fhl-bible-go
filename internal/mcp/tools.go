@@ -97,12 +97,12 @@ func (ts *toolSet) list() []tool {
 		},
 		{
 			Name:        "dict",
-			Description: "Fetch an original-language dictionary entry from FHL sd.php by Strong's number. Returns Chinese/English dictionary text and cognate words as JSON.",
+			Description: "Fetch an original-language dictionary entry from FHL sd.php by Strong's number. Use G prefix for New Testament Greek (G26) and H prefix for Old Testament Hebrew (H26); the same number exists in both testaments (G26 agape vs H26 Abigail). Returns Chinese/English dictionary text and cognate words as JSON.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"sn":         map[string]any{"type": "integer", "description": "Strong's number (positive, required)"},
-					"testament":  map[string]any{"type": "string", "enum": []string{"nt", "ot"}, "description": "nt = Greek (default), ot = Hebrew"},
+					"sn":         map[string]any{"type": []string{"string", "integer"}, "description": "Strong's number: 'G26' (NT Greek) or 'H26' (OT Hebrew) preferred; a bare number uses testament"},
+					"testament":  map[string]any{"type": "string", "enum": []string{"nt", "ot"}, "description": "For bare sn numbers only: nt = Greek (default), ot = Hebrew. Must not conflict with a G/H prefix"},
 					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
 				},
 				"required": []string{"sn"},
@@ -272,10 +272,28 @@ func (ts *toolSet) callWords(ctx context.Context, raw json.RawMessage) ([]textCo
 
 // --- dict ---
 
+// strongRef accepts a Strong's number as JSON string ("G26", "H26", "26")
+// or bare JSON number (26) for backward compatibility.
+type strongRef string
+
+func (r *strongRef) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		*r = strongRef(s)
+		return nil
+	}
+	var n int
+	if err := json.Unmarshal(data, &n); err != nil {
+		return fmt.Errorf("sn must be a string like \"G26\"/\"H26\" or a positive number")
+	}
+	*r = strongRef(fmt.Sprintf("%d", n))
+	return nil
+}
+
 type dictArgs struct {
-	SN         int    `json:"sn"`
-	Testament  string `json:"testament"`
-	Simplified bool   `json:"simplified"`
+	SN         strongRef `json:"sn"`
+	Testament  string    `json:"testament"`
+	Simplified bool      `json:"simplified"`
 }
 
 func (ts *toolSet) callDict(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
@@ -291,9 +309,19 @@ func (ts *toolSet) callDict(ctx context.Context, raw json.RawMessage) ([]textCon
 	default:
 		return errorContent(fmt.Sprintf("unsupported testament %q (use nt or ot)", a.Testament)), true
 	}
+	refTestament, snNumber, prefixed, err := fhl.ParseStrongRef(string(a.SN))
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	if prefixed {
+		if a.Testament != "" && testament != refTestament {
+			return errorContent(fmt.Sprintf("sn %q conflicts with testament %q", string(a.SN), a.Testament)), true
+		}
+		testament = refTestament
+	}
 	query := fhl.SDQuery{
 		Testament:  testament,
-		SN:         a.SN,
+		SN:         snNumber,
 		Simplified: a.Simplified,
 	}
 	if err := query.Validate(); err != nil {

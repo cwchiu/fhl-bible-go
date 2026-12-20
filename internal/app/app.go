@@ -330,14 +330,15 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		fmt.Fprintln(stderr, "Usage: fhl-bible-go dict [flags]")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Fetch an original-language dictionary entry from the FHL sd.php API.")
-		fmt.Fprintln(stderr, "The --sn flag is a Strong's number (see the words command output).")
+		fmt.Fprintln(stderr, "The --sn flag is a Strong's number: G26 = New Testament Greek, H26 = Old Testament Hebrew.")
+		fmt.Fprintln(stderr, "The same number exists in both testaments (G26 agape vs H26 Abigail); prefer the G/H prefix.")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Flags:")
 		fs.PrintDefaults()
 	}
 
-	sn := fs.Int("sn", 0, "Strong's number (required, positive)")
-	testament := fs.String("testament", "nt", "Testament: nt (Greek) or ot (Hebrew)")
+	sn := fs.String("sn", "", "Strong's number with G/H prefix: G26 (NT Greek) or H26 (OT Hebrew); bare number uses --testament")
+	testament := fs.String("testament", "nt", "Testament for bare --sn numbers: nt (Greek) or ot (Hebrew)")
 	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
 	format := fs.String("output", output.FormatText, "Output format: text or json")
 	timeout := fs.Duration("timeout", 15*time.Second, "Request timeout (e.g. 10s, 1m)")
@@ -362,6 +363,12 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		fmt.Fprintln(stderr, "error: timeout must be positive")
 		return usageExitCode
 	}
+	testamentGiven := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "testament" {
+			testamentGiven = true
+		}
+	})
 	var testamentCode int
 	switch strings.ToLower(*testament) {
 	case "nt":
@@ -372,10 +379,22 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		fmt.Fprintf(stderr, "error: unsupported testament %q (use nt or ot)\n", *testament)
 		return usageExitCode
 	}
+	refTestament, snNumber, prefixed, err := fhl.ParseStrongRef(*sn)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	if prefixed {
+		if testamentGiven && testamentCode != refTestament {
+			fmt.Fprintf(stderr, "error: --sn %q conflicts with --testament %q\n", *sn, *testament)
+			return usageExitCode
+		}
+		testamentCode = refTestament
+	}
 
 	query := fhl.SDQuery{
 		Testament:  testamentCode,
-		SN:         *sn,
+		SN:         snNumber,
 		Simplified: *simplified,
 	}
 	if err := query.Validate(); err != nil {

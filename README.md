@@ -139,21 +139,26 @@ Fetch original-language word analysis from the FHL `qp.php` API. Each word in th
 
 Fetch a Strong's-number dictionary entry from the FHL `sd.php` API, including Chinese/English text and cognate words (同源字, New Testament only). Use the Strong's numbers shown by the `words` command.
 
-```powershell
-# Greek SNG26 (agape)
-.\fhl-bible-go.exe dict --sn 26
+The same number exists in both testaments — G26 is ἀγάπη (agape) but H26 is אֲבִיגַיִל (Abigail) — so prefer the `G`/`H` prefix on `--sn`. A bare number falls back to `--testament` (default `nt`); a prefix that conflicts with an explicit `--testament` is an error.
 
-# Hebrew SNG7225 (reshith)
+```powershell
+# New Testament Greek G26 (agape)
+.\fhl-bible-go.exe dict --sn G26
+
+# Old Testament Hebrew H26 (Abigail) — a different word from G26
+.\fhl-bible-go.exe dict --sn H26
+
+# Hebrew H7225 (reshith); bare number + --testament also works
 .\fhl-bible-go.exe dict --sn 7225 --testament ot
 
 # JSON output
-.\fhl-bible-go.exe dict --sn 26 --output json
+.\fhl-bible-go.exe dict --sn G26 --output json
 ```
 
 | Flag | Default | Description |
 |---|---|---|
-| `--sn` | required | Strong's number (positive). |
-| `--testament` | `nt` | `nt` (Greek) or `ot` (Hebrew). |
+| `--sn` | required | Strong's number: `G26` (NT Greek) or `H26` (OT Hebrew); bare number uses `--testament`. |
+| `--testament` | `nt` | For bare `--sn` numbers: `nt` (Greek) or `ot` (Hebrew). |
 | `--simplified` | false | Simplified Chinese. |
 | `--output` | `text` | `text` or `json`. |
 | `--timeout` | `15s` | Whole-request deadline. |
@@ -238,7 +243,7 @@ On Windows, use the full path:
 | `books` | List all 66 books. No required args. |
 | `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `simplified`? (bool) |
 | `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
-| `dict` | Fetch dictionary entry by Strong's number (JSON). Args: `sn` (int, required), `testament`? (`nt`/`ot`), `simplified`? (bool) |
+| `dict` | Fetch dictionary entry by Strong's number (JSON). Args: `sn` (string `G26`/`H26` preferred, or int, required), `testament`? (`nt`/`ot`, bare numbers only), `simplified`? (bool) |
 
 ## Docker
 
