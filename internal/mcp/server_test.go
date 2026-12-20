@@ -114,15 +114,15 @@ func TestServe_ToolsList(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected tools array")
 	}
-	if len(tools) != 9 {
-		t.Errorf("want 9 tools, got %d", len(tools))
+	if len(tools) != 10 {
+		t.Errorf("want 10 tools, got %d", len(tools))
 	}
 	names := make([]string, len(tools))
 	for i, tt := range tools {
 		m := tt.(map[string]any)
 		names[i] = m["name"].(string)
 	}
-	want := []string{"verse", "books", "commentary", "words", "search", "dict", "versions", "commentary_search", "topic"}
+	want := []string{"verse", "books", "commentary", "words", "search", "dict", "versions", "commentary_search", "topic", "apocrypha"}
 	for _, w := range want {
 		found := false
 		for _, n := range names {
@@ -278,8 +278,8 @@ func TestStreamable_ToolsList(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 9 {
-		t.Errorf("want 9 tools, got %d", len(tools))
+	if len(tools) != 10 {
+		t.Errorf("want 10 tools, got %d", len(tools))
 	}
 }
 
@@ -399,8 +399,8 @@ func TestServeHTTP_ToolsList(t *testing.T) {
 	json.Unmarshal([]byte(msg), &result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 9 {
-		t.Errorf("want 9 tools, got %d", len(tools))
+	if len(tools) != 10 {
+		t.Errorf("want 10 tools, got %d", len(tools))
 	}
 }
 
@@ -878,5 +878,116 @@ func TestServe_ToolsCall_TopicListAndInvalidArgs(t *testing.T) {
 		if !ok || result["isError"] != true {
 			t.Errorf("args %s: want isError result, got %v", args, responses[0])
 		}
+	}
+}
+
+type fakeApocryphaFetcher struct {
+	lastRead   fhl.QSubQuery
+	lastSearch fhl.SESubQuery
+	err        error
+}
+
+func (f *fakeApocryphaFetcher) FetchApocrypha(_ context.Context, q fhl.QSubQuery) (fhl.QSubResponse, error) {
+	f.lastRead = q
+	if f.err != nil {
+		return fhl.QSubResponse{}, f.err
+	}
+	return fhl.QSubResponse{
+		Status: "success", RecordCount: 1, Version: "c1933",
+		Records: []fhl.ApocryphaVerse{
+			{English: "1Mc", Chinese: "馬一", Chapter: 1, Verse: 1, BibleText: "亞歷山大之後"},
+		},
+	}, nil
+}
+
+func (f *fakeApocryphaFetcher) FetchApocryphaSearch(_ context.Context, q fhl.SESubQuery) (fhl.SESubResponse, error) {
+	f.lastSearch = q
+	if f.err != nil {
+		return fhl.SESubResponse{}, f.err
+	}
+	return fhl.SESubResponse{
+		Status: "success", RecordCount: 1,
+		Records: []fhl.SearchRec{
+			{ID: 1, Chinese: "馬一", English: "1Mc", Chapter: 1, Verse: 1, BibleText: "敬畏耶和華"},
+		},
+	}, nil
+}
+
+func apocryphaToolText(t *testing.T, server *mcp.Server, args string) string {
+	t.Helper()
+	msg := `{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"apocrypha","arguments":` + args + `}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected apocrypha result %v", responses[0])
+	}
+	content := result["content"].([]any)
+	return content[0].(map[string]any)["text"].(string)
+}
+
+func TestServe_ToolsCall_ApocryphaRead(t *testing.T) {
+	fake := &fakeApocryphaFetcher{}
+	server := newTestServer(mcp.Dependencies{ApocryphaFetcher: fake, Timeout: 5 * time.Second})
+	text := apocryphaToolText(t, server, `{"book":"1Mc","chapter":1,"verse":"1"}`)
+	if fake.lastRead.BookID != 101 || fake.lastRead.Chapter != 1 ||
+		fake.lastRead.Verse != "1" || fake.lastRead.Version != "c1933" {
+		t.Errorf("unexpected read query: %+v", fake.lastRead)
+	}
+	if !strings.Contains(text, `"chineses": "馬一"`) || !strings.Contains(text, "亞歷山大之後") {
+		t.Errorf("want JSON verse, got: %q", text)
+	}
+}
+
+func TestServe_ToolsCall_ApocryphaSearchAndList(t *testing.T) {
+	fake := &fakeApocryphaFetcher{}
+	server := newTestServer(mcp.Dependencies{ApocryphaFetcher: fake, Timeout: 5 * time.Second})
+
+	text := apocryphaToolText(t, server,
+		`{"query":"敬畏","from_book":"馬一","to_book":"多比傳","limit":2,"simplified":true}`)
+	if fake.lastSearch.RangeFrom != 101 || fake.lastSearch.RangeTo != 103 ||
+		fake.lastSearch.Limit != 2 || !fake.lastSearch.Simplified {
+		t.Errorf("unexpected search query: %+v", fake.lastSearch)
+	}
+	if !strings.Contains(text, `"record_count": 1`) || !strings.Contains(text, "敬畏耶和華") {
+		t.Errorf("want JSON search results, got: %q", text)
+	}
+
+	text = apocryphaToolText(t, server, `{"list_books":true}`)
+	for _, want := range []string{`"id": 101`, "瑪喀比傳上卷", `"id": 115`, "以斯帖補編", `"engs": "Re"`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("list_books JSON missing %q: %q", want, text)
+		}
+	}
+}
+
+func TestServe_ToolsCall_ApocryphaInvalidArgs(t *testing.T) {
+	server := newTestServer(mcp.Dependencies{ApocryphaFetcher: &fakeApocryphaFetcher{}, Timeout: 5 * time.Second})
+	for _, args := range []string{
+		`{}`,
+		`{"book":"馬一","chapter":1,"query":"敬畏"}`,
+		`{"list_books":true,"query":"敬畏"}`,
+		`{"book":"創","chapter":1}`,
+		`{"book":"馬一"}`,
+		`{"book":"馬一","chapter":1,"simplified":true}`,
+		`{"query":"敬畏","from_book":"馬一"}`,
+		`{"query":"敬畏","from_book":"比","to_book":"馬一"}`,
+		`{"query":"敬畏","version":"unv"}`,
+		`{"query":"敬畏","count_only":true,"index_only":true}`,
+	} {
+		msg := `{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"apocrypha","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] != true {
+			t.Errorf("args %s: want isError result, got %v", args, responses[0])
+		}
+	}
+}
+
+func TestServe_ToolsCall_ApocryphaCountOnlyNoDefaultLimit(t *testing.T) {
+	fake := &fakeApocryphaFetcher{}
+	server := newTestServer(mcp.Dependencies{ApocryphaFetcher: fake, Timeout: 5 * time.Second})
+	apocryphaToolText(t, server, `{"query":"敬畏","count_only":true}`)
+	if fake.lastSearch.Limit != 0 || !fake.lastSearch.CountOnly {
+		t.Errorf("count_only must omit the default limit, got %+v", fake.lastSearch)
 	}
 }
