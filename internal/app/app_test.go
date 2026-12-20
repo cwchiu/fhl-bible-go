@@ -161,8 +161,8 @@ func TestRun_VerseHelp(t *testing.T) {
 	if !strings.Contains(help, "unv") || !strings.Contains(help, "和合本") {
 		t.Errorf("want unv/和合本 in help version list, got:\n%s", help)
 	}
-	if !strings.Contains(help, "kjv") || !strings.Contains(help, "KJV") {
-		t.Errorf("want kjv/KJV in help version list, got:\n%s", help)
+	if !strings.Contains(help, "kjv") || !strings.Contains(help, "欽定本") {
+		t.Errorf("want kjv/欽定本 in help version list, got:\n%s", help)
 	}
 }
 
@@ -591,6 +591,112 @@ func TestRun_SearchHelp(t *testing.T) {
 	}
 }
 
+// --- commentary-search tests ---
+
+type fakeCommentarySearchFetcher struct {
+	response fhl.SSCResponse
+	err      error
+	gotQuery fhl.SSCQuery
+}
+
+func (f *fakeCommentarySearchFetcher) FetchCommentarySearch(_ context.Context, q fhl.SSCQuery) (fhl.SSCResponse, error) {
+	f.gotQuery = q
+	return f.response, f.err
+}
+
+func commentarySearchDeps() Dependencies {
+	return Dependencies{
+		CommentarySearchFetcher: &fakeCommentarySearchFetcher{
+			response: fhl.SSCResponse{
+				Status: "success", RecordCount: 1,
+				Records: []fhl.CommentarySearchRec{
+					{Title: "馬可福音 1章29節 到 1章31節", Tag: 3, BookName: "信望愛站註釋",
+						ChineseF: "馬可福音", Engs: "Mark", BeginChapter: 1, BeginVerse: 29, EndChapter: 1, EndVerse: 31},
+				},
+			},
+		},
+	}
+}
+
+func TestRun_CommentarySearchSuccess_Text(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"commentary-search", "--query", "恩典"},
+		&stdout, &stderr, commentarySearchDeps(),
+	)
+	if code != 0 {
+		t.Errorf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "共 1 筆，顯示 1–1") ||
+		!strings.Contains(out, "馬可福音 1章29節 到 1章31節 [信望愛站註釋]") ||
+		!strings.Contains(out, "取內文範例：fhl-bible-go commentary --book 41 --chapter 1 --verse 29 --source 3") {
+		t.Errorf("unexpected output: %q", out)
+	}
+}
+
+func TestRun_CommentarySearchDefaultSourceAndPaging(t *testing.T) {
+	fake := &fakeCommentarySearchFetcher{response: fhl.SSCResponse{Status: "success", RecordCount: 0}}
+	code := Run(context.Background(),
+		[]string{"commentary-search", "--query", "恩典", "--limit", "0", "--offset", "10", "--output", "json"},
+		&bytes.Buffer{}, &bytes.Buffer{}, Dependencies{CommentarySearchFetcher: fake},
+	)
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d", code)
+	}
+	if len(fake.gotQuery.Sources) != 1 || fake.gotQuery.Sources[0] != 3 {
+		t.Errorf("default source must be [3], got %v", fake.gotQuery.Sources)
+	}
+}
+
+func TestRun_CommentarySearchUsageErrors(t *testing.T) {
+	tests := [][]string{
+		{"commentary-search"}, // missing --query
+		{"commentary-search", "--query", "恩典", "--limit", "501"},
+		{"commentary-search", "--query", "恩典", "--limit", "-1"},
+		{"commentary-search", "--query", "恩典", "--offset", "-1"},
+		{"commentary-search", "--query", "恩典", "--source", "3,3"},
+		{"commentary-search", "--query", "恩典", "--source", ""},
+		{"commentary-search", "--query", "恩典", "--source", "x"},
+		{"commentary-search", "--query", "恩典", "--output", "xml"},
+		{"commentary-search", "--query", "恩典", "extra"},
+	}
+	for _, args := range tests {
+		code := Run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}, commentarySearchDeps())
+		if code != usageExitCode {
+			t.Errorf("args %v: want exit %d, got %d", args, usageExitCode, code)
+		}
+	}
+}
+
+func TestRun_CommentarySearchTooMany(t *testing.T) {
+	deps := Dependencies{CommentarySearchFetcher: &fakeCommentarySearchFetcher{
+		err: fhl.ErrCommentarySearchTooMany,
+	}}
+	var stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"commentary-search", "--query", "神"},
+		&bytes.Buffer{}, &stderr, deps,
+	)
+	if code != 1 {
+		t.Errorf("want exit 1, got %d", code)
+	}
+}
+
+func TestRun_CommentarySearchHelp(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"commentary-search", "--help"},
+		&stdout, &stderr, Dependencies{},
+	)
+	if code != 0 {
+		t.Errorf("want exit 0 for commentary-search --help, got %d", code)
+	}
+	if !strings.Contains(stderr.String(), "default 3") {
+		t.Errorf("help must state default source 3, got: %q", stderr.String())
+	}
+}
+
 type fakeDictFetcher struct {
 	response fhl.SDResponse
 	err      error
@@ -772,6 +878,43 @@ func TestRun_CommentarySourceInvalidArgs(t *testing.T) {
 		if code != usageExitCode {
 			t.Errorf("%v: want exit %d, got %d", args, usageExitCode, code)
 		}
+	}
+}
+
+func TestRun_Versions_Text(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"versions"}, &stdout, &stderr, Dependencies{})
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{"[中文譯本]", "[英文]", "niv2011", "org"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q", want)
+		}
+	}
+}
+
+func TestRun_Versions_JSONAndCategory(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"versions", "--category", "英文", "--output", "json"}, &stdout, &stderr, Dependencies{})
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, `"code": "niv2011"`) || strings.Contains(out, `"code": "unv"`) {
+		t.Errorf("unexpected filtered JSON: %q", out)
+	}
+}
+
+func TestRun_Versions_BadCategory(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"versions", "--category", "火星文"}, &stdout, &stderr, Dependencies{})
+	if code != usageExitCode {
+		t.Errorf("want exit %d, got %d", usageExitCode, code)
+	}
+	if !strings.Contains(stderr.String(), "中文譯本") {
+		t.Errorf("error should list valid categories, got: %q", stderr.String())
 	}
 }
 

@@ -23,13 +23,14 @@ const usageExitCode = 2
 
 // Dependencies supplies replaceable boundaries for application tests.
 type Dependencies struct {
-	Fetcher             fhl.Fetcher
-	CommentaryFetcher   fhl.CommentaryFetcher
-	WordAnalysisFetcher fhl.WordAnalysisFetcher
-	SearchFetcher       fhl.SearchFetcher
-	DictFetcher         fhl.DictFetcher
-	Logger              *slog.Logger
-	Stdin               io.Reader // nil falls back to os.Stdin (used by mcp command)
+	Fetcher                 fhl.Fetcher
+	CommentaryFetcher       fhl.CommentaryFetcher
+	WordAnalysisFetcher     fhl.WordAnalysisFetcher
+	SearchFetcher           fhl.SearchFetcher
+	DictFetcher             fhl.DictFetcher
+	CommentarySearchFetcher fhl.CommentarySearchFetcher
+	Logger                  *slog.Logger
+	Stdin                   io.Reader // nil falls back to os.Stdin (used by mcp command)
 }
 
 // Run parses args, executes the requested command, and returns a process exit code.
@@ -57,6 +58,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return runSearch(ctx, args[1:], stdout, stderr, deps)
 	case "dict":
 		return runDict(ctx, args[1:], stdout, stderr, deps)
+	case "commentary-search":
+		return runCommentarySearch(ctx, args[1:], stdout, stderr, deps)
+	case "versions":
+		return runVersions(args[1:], stdout, stderr)
 	case "mcp":
 		return runMCP(ctx, args[1:], stdout, stderr, deps)
 	default:
@@ -152,10 +157,12 @@ func printRootUsage(w io.Writer) {
 Commands:
   books        List all 66 Bible book IDs and names
   commentary   Fetch commentary for a Bible verse from FHL sc.php
+  commentary-search  Search commentary text by keyword via FHL ssc.php
   mcp          Start an MCP stdio server exposing all commands as tools
   search       Search Bible verses by keyword or Strong's number via FHL se.php
   dict         Fetch original-language dictionary entry from FHL sd.php
   verse        Fetch Bible verses from the FHL qb.php API
+  versions     List Bible translation version codes by category
   words        Fetch word analysis for a Bible verse from FHL qp.php
 
 Run "fhl-bible-go <command> --help" for available flags.
@@ -661,6 +668,47 @@ func runBooks(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+func runVersions(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("versions", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: fhl-bible-go versions [--category 分類] [--output text|json]")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "List Bible translation version codes grouped by category.")
+		fmt.Fprintf(stderr, "Categories: %s\n", strings.Join(fhl.VersionCategories(), ", "))
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Flags:")
+		fs.PrintDefaults()
+	}
+	category := fs.String("category", "", "Only list versions in this category")
+	format := fs.String("output", output.FormatText, "Output format: text or json")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return usageExitCode
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "error: versions does not accept positional arguments")
+		fs.Usage()
+		return usageExitCode
+	}
+	if *format != output.FormatText && *format != output.FormatJSON {
+		fmt.Fprintf(stderr, "error: unsupported output format %q\n", *format)
+		return usageExitCode
+	}
+	versions, ok := fhl.FilterVersions(*category)
+	if !ok {
+		fmt.Fprintf(stderr, "error: unknown category %q (valid: %s)\n", *category, strings.Join(fhl.VersionCategories(), ", "))
+		return usageExitCode
+	}
+	if err := output.RenderVersions(stdout, *format, versions); err != nil {
+		fmt.Fprintf(stderr, "error: render versions: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
 func printVerseUsage(w io.Writer, fs *flag.FlagSet) {
 	fmt.Fprintln(w, "Usage: fhl-bible-go verse [flags]")
 	fmt.Fprintln(w)
@@ -673,6 +721,105 @@ func printVerseUsage(w io.Writer, fs *flag.FlagSet) {
 	for _, v := range fhl.KnownVersions {
 		fmt.Fprintf(w, "  %-12s %s\n", v.Code, v.Name)
 	}
+}
+
+func runCommentarySearch(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
+	fs := flag.NewFlagSet("commentary-search", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: fhl-bible-go commentary-search [flags]")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Search commentary text by keyword via the FHL ssc.php API.")
+		fmt.Fprintln(stderr, "Results list where the keyword appears; use the commentary command to fetch the full text.")
+		fmt.Fprintln(stderr, "By default only source 3 (信望愛站註釋) is searched; use --source to pick other commentary sources (see commentary --list-sources).")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Flags:")
+		fs.PrintDefaults()
+	}
+
+	queryText := fs.String("query", "", "Keyword to search in commentary text (required)")
+	source := fs.String("source", strconv.Itoa(fhl.DefaultCommentarySearchSource),
+		"Commentary source IDs, comma-separated (default 3 = 信望愛站註釋)")
+	limit := fs.Int("limit", 50, "Maximum records to show, 0-500 (0 = all matches)")
+	offset := fs.Int("offset", 0, "Records to skip")
+	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
+	format := fs.String("output", output.FormatText, "Output format: text or json")
+	timeout := fs.Duration("timeout", 15*time.Second, "Request timeout (e.g. 10s, 1m)")
+	verbose := fs.Bool("verbose", false, "Write debug logs to stderr")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return usageExitCode
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "error: commentary-search does not accept positional arguments")
+		fs.Usage()
+		return usageExitCode
+	}
+	if *format != output.FormatText && *format != output.FormatJSON {
+		fmt.Fprintf(stderr, "error: unsupported output format %q\n", *format)
+		return usageExitCode
+	}
+	if *timeout <= 0 {
+		fmt.Fprintln(stderr, "error: timeout must be positive")
+		return usageExitCode
+	}
+	if *limit < 0 || *limit > 500 {
+		fmt.Fprintln(stderr, "error: --limit must be between 0 and 500 (0 = all matches)")
+		return usageExitCode
+	}
+	if *offset < 0 {
+		fmt.Fprintln(stderr, "error: --offset must not be negative")
+		return usageExitCode
+	}
+
+	sources, err := parseSourceIDs(*source)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	query := fhl.SSCQuery{
+		Sources:    sources,
+		Query:      *queryText,
+		Simplified: *simplified,
+	}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+
+	logger := deps.Logger
+	if logger == nil {
+		level := slog.LevelInfo
+		if *verbose {
+			level = slog.LevelDebug
+		}
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+
+	fetcher := deps.CommentarySearchFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewCommentarySearchClient(nil)
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, *timeout)
+	defer cancel()
+
+	logger.Debug("searching FHL ssc commentary", "query", query.Query, "sources", query.Sources)
+
+	response, err := fetcher.FetchCommentarySearch(reqCtx, query)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	page := output.NewCommentarySearchPage(response, *limit, *offset)
+	if err := output.RenderCommentarySearch(stdout, *format, page); err != nil {
+		fmt.Fprintf(stderr, "error: render output: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
@@ -724,12 +871,13 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 	}
 
 	mcpDeps := mcp.Dependencies{
-		Fetcher:             deps.Fetcher,
-		CommentaryFetcher:   deps.CommentaryFetcher,
-		WordAnalysisFetcher: deps.WordAnalysisFetcher,
-		SearchFetcher:       deps.SearchFetcher,
-		DictFetcher:         deps.DictFetcher,
-		Timeout:             *timeout,
+		Fetcher:                 deps.Fetcher,
+		CommentaryFetcher:       deps.CommentaryFetcher,
+		WordAnalysisFetcher:     deps.WordAnalysisFetcher,
+		SearchFetcher:           deps.SearchFetcher,
+		DictFetcher:             deps.DictFetcher,
+		CommentarySearchFetcher: deps.CommentarySearchFetcher,
+		Timeout:                 *timeout,
 	}
 	server := mcp.NewServer(mcpDeps, logger)
 
