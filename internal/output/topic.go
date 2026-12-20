@@ -1,0 +1,92 @@
+package output
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/cwchiu/fhl-bible-go/internal/fhl"
+)
+
+// TopicPage is one client-side page of st.php results. The API returns
+// every match at once, so limit/offset slicing happens here. Limit
+// echoes the requested limit; 0 means all remaining records.
+type TopicPage struct {
+	Total   int            `json:"total"`
+	Offset  int            `json:"offset"`
+	Limit   int            `json:"limit"`
+	Records []fhl.TopicRec `json:"record"`
+}
+
+// NewTopicPage slices response records by limit/offset. With indexOnly
+// the outline text is stripped so only id/topic/book remain. Callers
+// validate limit (>= 0) and offset (>= 0) beforehand.
+func NewTopicPage(response fhl.STResponse, limit, offset int, indexOnly bool) TopicPage {
+	total := len(response.Records)
+	start := min(offset, total)
+	end := total
+	if limit > 0 {
+		end = min(start+limit, total)
+	}
+	records := make([]fhl.TopicRec, 0, end-start)
+	for _, rec := range response.Records[start:end] {
+		if indexOnly {
+			rec.Text = ""
+		}
+		records = append(records, rec)
+	}
+	return TopicPage{
+		Total:   response.RecordCount,
+		Offset:  offset,
+		Limit:   limit,
+		Records: records,
+	}
+}
+
+// RenderTopic writes one page of st.php results. With countOnly only the
+// total is printed (text) or returned as {"total": N} (JSON). With
+// indexOnly, text output lists id/topic/book without the outline text.
+func RenderTopic(writer io.Writer, format string, page TopicPage, indexOnly, countOnly bool) error {
+	switch format {
+	case FormatText:
+		return renderTopicText(writer, page, indexOnly, countOnly)
+	case FormatJSON:
+		enc := json.NewEncoder(writer)
+		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false)
+		if countOnly {
+			return enc.Encode(map[string]int{"total": page.Total})
+		}
+		return enc.Encode(page)
+	default:
+		return fmt.Errorf("unsupported output format %q", format)
+	}
+}
+
+func renderTopicText(w io.Writer, page TopicPage, indexOnly, countOnly bool) error {
+	if countOnly {
+		_, err := fmt.Fprintf(w, "%d\n", page.Total)
+		return err
+	}
+	from, to := 0, 0
+	if len(page.Records) > 0 {
+		from = page.Offset + 1
+		to = page.Offset + len(page.Records)
+	}
+	if _, err := fmt.Fprintf(w, "共 %d 筆，顯示 %d–%d\n", page.Total, from, to); err != nil {
+		return err
+	}
+	for _, rec := range page.Records {
+		if _, err := fmt.Fprintf(w, "%s %s [%s]\n", rec.ID, rec.Topic, fhl.TopicBookName(rec.Book)); err != nil {
+			return err
+		}
+		if indexOnly || strings.TrimSpace(rec.Text) == "" {
+			continue
+		}
+		if _, err := fmt.Fprintln(w, strings.TrimRight(rec.Text, "\r\n")); err != nil {
+			return err
+		}
+	}
+	return nil
+}

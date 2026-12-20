@@ -245,6 +245,39 @@ The same number exists in both testaments — G26 is ἀγάπη (agape) but H26
 
 An unknown Strong's number prints a not-found message and exits 0.
 
+### `topic` — topical Bible study （主題查經）
+
+Look up Torrey/Nave topical entries via the FHL `st.php` API. Pick exactly one mode: `--query` (keyword substring match on topic names), `--id` (numeric topic ID), or `--list` (browse the topic index). By default only `torrey-zh` (Torrey 中譯） is searched; use `--book all` to search all four books (`torrey-en`, `naves-en`, `torrey-zh`, `naves-zh`). Outline text embeds verse references like `#來 11:1|`, kept verbatim.
+
+```powershell
+# Keyword search (default book torrey-zh, limit 10)
+.\fhl-bible-go.exe topic --query 信心
+
+# Search all four books, topic names only
+.\fhl-bible-go.exe topic --query 信心 --book all --index-only
+
+# Fetch one topic by ID
+.\fhl-bible-go.exe topic --id 191
+
+# Browse the topic index (all entries by default)
+.\fhl-bible-go.exe topic --list --book torrey-en --limit 5
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--query` | — | Keyword matched against topic names (substring). |
+| `--book` | `torrey-zh` | `torrey-en`, `naves-en`, `torrey-zh`, `naves-zh`, or `all` (all four books). |
+| `--id` | — | Numeric topic ID (e.g. `191` for 信心 in torrey-zh). |
+| `--list` | false | List the topic index of the selected book. |
+| `--limit` | `10` | Maximum records to show (`0` = all; `--list` defaults to all). |
+| `--offset` | `0` | Records to skip. |
+| `--index-only` | false | List id/topic/book only, without outline text. |
+| `--count-only` | false | Print only the total match count. |
+| `--simplified` | false | Simplified Chinese. |
+| `--output` | `text` | `text` or `json`. |
+| `--timeout` | `15s` | Whole-request deadline. |
+| `--verbose` | false | Debug logs to stderr. |
+
 ### `versions` — list Bible translations （譯本清單）
 
 List the 94 translation version codes from the [FHL homepage](https://bible.fhl.net/index.html), grouped by category （中文譯本、珍本、英文、原文、台語、客語、原住民族語、外語）, plus the `org` alias. Use these codes as `--version` for `verse`/`search`. Rare or partial translations are listed as-is; querying a book they do not contain returns the usual not-found result.
@@ -267,7 +300,7 @@ List the 94 translation version codes from the [FHL homepage](https://bible.fhl.
 
 ### `mcp` — MCP server (stdio / Streamable HTTP / SSE)
 
-Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all eight commands (`verse`, `books`, `commentary`, `commentary-search`, `words`, `search`, `dict`, `versions`) as MCP tools.
+Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all nine commands (`verse`, `books`, `commentary`, `commentary-search`, `words`, `search`, `dict`, `versions`, `topic`) as MCP tools.
 
 | Transport | Flag | Protocol | Description |
 |---|---|---|---|
@@ -345,6 +378,7 @@ On Windows, use the full path:
 | `search` | Search verses by keyword or Strong's number; returns JSON. Args: `query` (string, required), `orig`? (`keyword`/`greek`/`hebrew`), `version`? (string, default `unv`), `range`? (`all`/`nt`/`ot`), `from_book`?/`to_book`? (int), `limit`? (int, default 100), `offset`? (int), `count_only`?/`index_only`?/`simplified`? (bool) |
 | `dict` | Fetch dictionary entry by Strong's number (JSON). Args: `sn` (string `G26`/`H26` preferred, or int, required), `testament`? (`nt`/`ot`, bare numbers only), `simplified`? (bool) |
 | `commentary_search` | Search commentary text by keyword (JSON `{total, offset, limit, record}`, locations only). Args: `query` (string, required), `sources`? (int array, default `[3]` = 信望愛站註釋）, `limit`? (int, default 50, max 500, 0 = all), `offset`? (int), `simplified`? (bool) |
+| `topic` | Look up Torrey/Nave topical entries (JSON `{total, offset, limit, record}`). Args: exactly one of `query`? (string), `id`? (int), `list`? (bool); `book`? (`torrey-en`/`naves-en`/`torrey-zh` default/`naves-zh`/`all`), `limit`? (int, default 10 or all with list, 0 = all), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool) |
 | `versions` | List 94 translation version codes with names/categories as JSON. Args: `category`? (string) |
 
 ### `--version` — show program version

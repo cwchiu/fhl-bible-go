@@ -931,3 +931,110 @@ func TestRun_VersionFlag(t *testing.T) {
 		}
 	}
 }
+
+// --- topic tests ---
+
+type fakeTopicFetcher struct {
+	response fhl.STResponse
+	err      error
+	gotQuery fhl.STQuery
+}
+
+func (f *fakeTopicFetcher) FetchTopic(_ context.Context, q fhl.STQuery) (fhl.STResponse, error) {
+	f.gotQuery = q
+	return f.response, f.err
+}
+
+func topicDeps() Dependencies {
+	return Dependencies{
+		TopicFetcher: &fakeTopicFetcher{
+			response: fhl.STResponse{
+				Status: "success", RecordCount: 1,
+				Records: []fhl.TopicRec{
+					{Book: 2, ID: "T0000191", Topic: "信心", Text: " - 是所望之事的實底\r\n     #來 11:1|"},
+				},
+			},
+		},
+	}
+}
+
+func TestRun_TopicQueryDefaultBook(t *testing.T) {
+	fake := &fakeTopicFetcher{response: fhl.STResponse{Status: "success", RecordCount: 1,
+		Records: []fhl.TopicRec{{Book: 2, ID: "T0000191", Topic: "信心", Text: " - 實底 #來 11:1|"}}}}
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"topic", "--query", "信心"},
+		&stdout, &stderr, Dependencies{TopicFetcher: fake},
+	)
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if fake.gotQuery.Book != fhl.TopicTorreyZH || fake.gotQuery.Keyword != "信心" {
+		t.Errorf("default book must be torrey-zh, got %+v", fake.gotQuery)
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "共 1 筆，顯示 1–1") ||
+		!strings.Contains(out, "T0000191 信心 [torrey-zh]") ||
+		!strings.Contains(out, "#來 11:1|") {
+		t.Errorf("unexpected output: %q", out)
+	}
+}
+
+func TestRun_TopicListIndexOnly(t *testing.T) {
+	fake := &fakeTopicFetcher{response: fhl.STResponse{Status: "success", RecordCount: 2,
+		Records: []fhl.TopicRec{
+			{Book: 0, ID: "T0000628", Topic: "Zebulun, The Tribe of"},
+			{Book: 0, ID: "T0000627", Topic: "Zeal"},
+		}}}
+	var stdout bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"topic", "--list", "--book", "torrey-en", "--limit", "1"},
+		&stdout, &bytes.Buffer{}, Dependencies{TopicFetcher: fake},
+	)
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d", code)
+	}
+	if !fake.gotQuery.List || fake.gotQuery.Book != fhl.TopicTorreyEN {
+		t.Errorf("unexpected query: %+v", fake.gotQuery)
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "共 2 筆，顯示 1–1") || !strings.Contains(out, "T0000628 Zebulun") ||
+		strings.Contains(out, "Zeal") {
+		t.Errorf("unexpected list output: %q", out)
+	}
+}
+
+func TestRun_TopicUsageErrors(t *testing.T) {
+	tests := [][]string{
+		{"topic"}, // no mode
+		{"topic", "--query", "信心", "--id", "191"},      // two modes
+		{"topic", "--query", "信心", "--list"},           // two modes
+		{"topic", "--id", "191", "--list"},             // two modes
+		{"topic", "--query", "信心", "--book", "torrey"}, // unknown book
+		{"topic", "--query", "信心", "--limit", "-1"},    // negative limit
+		{"topic", "--query", "信心", "--offset", "-1"},   // negative offset
+		{"topic", "--query", "信心", "--output", "xml"},  // bad format
+		{"topic", "--query", "信心", "extra"},            // positional
+	}
+	for _, args := range tests {
+		code := Run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}, topicDeps())
+		if code != usageExitCode {
+			t.Errorf("args %v: want exit %d, got %d", args, usageExitCode, code)
+		}
+	}
+}
+
+func TestRun_TopicHelp(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"topic", "--help"},
+		&stdout, &stderr, Dependencies{},
+	)
+	if code != 0 {
+		t.Errorf("want exit 0 for topic --help, got %d", code)
+	}
+	if !strings.Contains(stderr.String(), "--book all") ||
+		!strings.Contains(stderr.String(), "torrey-zh") {
+		t.Errorf("help must explain default book and all, got: %q", stderr.String())
+	}
+}

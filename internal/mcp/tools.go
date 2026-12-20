@@ -19,6 +19,7 @@ type Dependencies struct {
 	SearchFetcher           fhl.SearchFetcher
 	DictFetcher             fhl.DictFetcher
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
+	TopicFetcher            fhl.TopicFetcher
 	Timeout                 time.Duration
 }
 
@@ -148,6 +149,24 @@ func (ts *toolSet) list() []tool {
 			},
 		},
 		{
+			Name:        "topic",
+			Description: "Look up topical Bible study entries (Torrey/Nave) via FHL st.php. Pick exactly one mode: query (keyword substring match on topic names), id (numeric topic ID), or list=true (browse the topic index). By default only torrey-zh (Torrey 中譯) is searched; book=all searches all four books. Returns JSON {total, offset, limit, record}; outline text embeds verse references like #來 11:1|.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"query":      map[string]any{"type": "string", "description": "Keyword matched against topic names (substring)"},
+					"book":       map[string]any{"type": "string", "description": "Topic book (default torrey-zh; all = all four books)", "enum": []string{"torrey-en", "naves-en", "torrey-zh", "naves-zh", "all"}},
+					"id":         map[string]any{"type": "integer", "description": "Numeric topic ID (e.g. 191)"},
+					"list":       map[string]any{"type": "boolean", "description": "List the topic index of the selected book"},
+					"limit":      map[string]any{"type": "integer", "description": "Maximum records to return (default 10, or all with list; 0 = all matches)"},
+					"offset":     map[string]any{"type": "integer", "description": "Records to skip (default 0)"},
+					"index_only": map[string]any{"type": "boolean", "description": "Return id/topic/book only, without outline text"},
+					"count_only": map[string]any{"type": "boolean", "description": "Return only the total match count"},
+					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+				},
+			},
+		},
+		{
 			Name:        "versions",
 			Description: "List Bible translation version codes with names and categories (中文譯本, 珍本, 英文, 原文, 台語, 客語, 原住民族語, 外語). Returns JSON. Use the codes as the version argument of verse/search.",
 			InputSchema: map[string]any{
@@ -184,6 +203,8 @@ func (ts *toolSet) call(ctx context.Context, name string, args json.RawMessage) 
 		return ts.callDict(reqCtx, args)
 	case "commentary_search":
 		return ts.callCommentarySearch(reqCtx, args)
+	case "topic":
+		return ts.callTopic(reqCtx, args)
 	case "versions":
 		return ts.callVersions(args)
 	default:
@@ -560,6 +581,73 @@ func (ts *toolSet) callCommentarySearch(ctx context.Context, raw json.RawMessage
 	page := output.NewCommentarySearchPage(resp, limit, a.Offset)
 	var buf bytes.Buffer
 	if err := output.RenderCommentarySearch(&buf, output.FormatJSON, page); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- topic ---
+
+type topicArgs struct {
+	Query      string `json:"query"`
+	Book       string `json:"book"`
+	ID         int    `json:"id"`
+	List       bool   `json:"list"`
+	Limit      *int   `json:"limit"`
+	Offset     int    `json:"offset"`
+	IndexOnly  bool   `json:"index_only"`
+	CountOnly  bool   `json:"count_only"`
+	Simplified bool   `json:"simplified"`
+}
+
+func (ts *toolSet) callTopic(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
+	var a topicArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	bookName := a.Book
+	if bookName == "" {
+		bookName = "torrey-zh"
+	}
+	bookID, ok := fhl.ParseTopicBook(bookName)
+	if !ok {
+		return errorContent(fmt.Sprintf("unknown book %q (use torrey-en, naves-en, torrey-zh, naves-zh, or all)", a.Book)), true
+	}
+	limit := 10
+	if a.List {
+		limit = 0
+	}
+	if a.Limit != nil {
+		limit = *a.Limit
+	}
+	if limit < 0 {
+		return errorContent("limit must not be negative (0 = all matches)"), true
+	}
+	if a.Offset < 0 {
+		return errorContent("offset must not be negative"), true
+	}
+	query := fhl.STQuery{
+		Book:       bookID,
+		ID:         a.ID,
+		Keyword:    a.Query,
+		List:       a.List,
+		CountOnly:  a.CountOnly,
+		Simplified: a.Simplified,
+	}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error() + " (pick exactly one of query, id, list)"), true
+	}
+	fetcher := ts.deps.TopicFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewTopicClient(nil)
+	}
+	resp, err := fetcher.FetchTopic(ctx, query)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	page := output.NewTopicPage(resp, limit, a.Offset, a.IndexOnly)
+	var buf bytes.Buffer
+	if err := output.RenderTopic(&buf, output.FormatJSON, page, a.IndexOnly, a.CountOnly); err != nil {
 		return errorContent("render: " + err.Error()), true
 	}
 	return []textContent{{Type: "text", Text: buf.String()}}, false
