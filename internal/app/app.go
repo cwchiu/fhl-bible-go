@@ -21,6 +21,28 @@ import (
 
 const usageExitCode = 2
 
+// commands lists every CLI subcommand dispatched by Run. It is the single
+// source for the CLI/MCP parity guard test: each command must have a matching
+// MCP tool (hyphens normalized to underscores), except "mcp" itself, which
+// starts the server. The --version/-v and help flags are not subcommands and
+// are intentionally absent. Adding a subcommand here without a matching MCP
+// tool (or vice versa) fails TestCLIAndMCPCommandParity.
+var commands = []string{
+	"verse",
+	"books",
+	"commentary",
+	"words",
+	"search",
+	"dict",
+	"commentary-search",
+	"versions",
+	"topic",
+	"apocrypha",
+	"apostolic-fathers",
+	"places",
+	"mcp",
+}
+
 // Dependencies supplies replaceable boundaries for application tests.
 type Dependencies struct {
 	Fetcher                 fhl.Fetcher
