@@ -23,6 +23,7 @@ type Dependencies struct {
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
 	TopicFetcher            fhl.TopicFetcher
 	ApocryphaFetcher        fhl.ApocryphaFetcher
+	ApostolicFathersFetcher fhl.ApostolicFathersFetcher
 	Timeout                 time.Duration
 }
 
@@ -194,6 +195,27 @@ func (ts *toolSet) list() []tool {
 			},
 		},
 		{
+			Name:        "apostolic_fathers",
+			Description: "Read or search Apostolic Fathers （使徒教父著作， 17 works incl. the seven letters of Ignatius as separate works) via FHL qaf.php/seaf.php. Pick exactly one mode: list_books=true (the 17 works), book with chapter (read; verse '1' or '1-5', omit for the whole chapter), or query (keyword search; results may include whole-work introductions with chap=0/sec=0). Translation is fixed （黃錫木主編）. Returns JSON.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"list_books": map[string]any{"type": "boolean", "description": "List the 17 Apostolic Fathers works and return"},
+					"book":       map[string]any{"type": "string", "description": apostolicFathersBookDescription()},
+					"chapter":    map[string]any{"type": "integer", "description": "Chapter number (required with book)"},
+					"verse":      map[string]any{"type": "string", "description": "Verse or range: '1' or '1-5' (omit for whole chapter)"},
+					"query":      map[string]any{"type": "string", "description": "Keyword to search in Apostolic Fathers text"},
+					"from_book":  map[string]any{"type": "string", "description": "First work of the search range (must be used with to_book; same names as book)"},
+					"to_book":    map[string]any{"type": "string", "description": "Last work of the search range (must be used with from_book; same names as book)"},
+					"limit":      map[string]any{"type": "integer", "description": "Maximum search records to return (default 50; 0 = no limit parameter)"},
+					"offset":     map[string]any{"type": "integer", "description": "Search records to skip (default 0)"},
+					"index_only": map[string]any{"type": "boolean", "description": "Return references without text (search only)"},
+					"count_only": map[string]any{"type": "boolean", "description": "Return only the total match count (search only)"},
+					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+				},
+			},
+		},
+		{
 			Name:        "versions",
 			Description: "List Bible translation version codes with names and categories (中文譯本, 珍本, 英文, 原文, 台語, 客語, 原住民族語, 外語). Returns JSON. Use the codes as the version argument of verse/search.",
 			InputSchema: map[string]any{
@@ -234,6 +256,8 @@ func (ts *toolSet) call(ctx context.Context, name string, args json.RawMessage) 
 		return ts.callTopic(reqCtx, args)
 	case "apocrypha":
 		return ts.callApocrypha(reqCtx, args)
+	case "apostolic_fathers":
+		return ts.callApostolicFathers(reqCtx, args)
 	case "versions":
 		return ts.callVersions(args)
 	default:
@@ -892,6 +916,141 @@ func (ts *toolSet) callApocrypha(ctx context.Context, raw json.RawMessage) ([]te
 	}
 	var buf bytes.Buffer
 	if err := output.RenderApocryphaSearch(&buf, output.FormatJSON, query, resp); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- apostolic_fathers ---
+
+type apostolicFathersArgs struct {
+	ListBooks  bool   `json:"list_books"`
+	Book       string `json:"book"`
+	Chapter    int    `json:"chapter"`
+	Verse      string `json:"verse"`
+	Query      string `json:"query"`
+	FromBook   string `json:"from_book"`
+	ToBook     string `json:"to_book"`
+	Limit      *int   `json:"limit"`
+	Offset     int    `json:"offset"`
+	IndexOnly  bool   `json:"index_only"`
+	CountOnly  bool   `json:"count_only"`
+	Simplified bool   `json:"simplified"`
+}
+
+func apostolicFathersBookDescription() string {
+	desc := "Apostolic Fathers work: full Chinese name or English abbreviation. The 17 works (id 全名/engs):\n"
+	for _, b := range fhl.ApostolicFathersBooks {
+		desc += fmt.Sprintf("  %d %s/%s\n", b.ID, b.Name, b.Engs)
+	}
+	return desc
+}
+
+func (ts *toolSet) callApostolicFathers(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
+	var a apostolicFathersArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	modes := 0
+	for _, on := range []bool{a.ListBooks, a.Book != "", a.Query != ""} {
+		if on {
+			modes++
+		}
+	}
+	if modes != 1 {
+		return errorContent("pick exactly one mode: list_books, book (read), or query (search)"), true
+	}
+	readSet := a.Chapter != 0 || a.Verse != ""
+	searchSet := a.FromBook != "" || a.ToBook != "" || a.Limit != nil || a.Offset != 0 ||
+		a.IndexOnly || a.CountOnly
+	switch {
+	case a.ListBooks:
+		if readSet || searchSet || a.Simplified {
+			return errorContent("list_books cannot be combined with read or search arguments"), true
+		}
+		var buf bytes.Buffer
+		if err := output.RenderApostolicFathersBooks(&buf, output.FormatJSON, fhl.ApostolicFathersBooks); err != nil {
+			return errorContent("render: " + err.Error()), true
+		}
+		return []textContent{{Type: "text", Text: buf.String()}}, false
+	case a.Book != "":
+		if searchSet {
+			return errorContent("search arguments (from_book/to_book/limit/offset/index_only/count_only) cannot be combined with book"), true
+		}
+	default:
+		if readSet {
+			return errorContent("chapter/verse cannot be combined with query"), true
+		}
+	}
+
+	fetcher := ts.deps.ApostolicFathersFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewApostolicFathersClient(nil)
+	}
+
+	if a.Book != "" {
+		book, ok := fhl.ParseApostolicFathersBook(a.Book)
+		if !ok {
+			return errorContent(fmt.Sprintf("unknown apostolic-fathers book %q (use list_books to see valid names)", a.Book)), true
+		}
+		query := fhl.QAFQuery{
+			BookID:     book.ID,
+			Chapter:    a.Chapter,
+			Verse:      a.Verse,
+			Simplified: a.Simplified,
+		}
+		if err := query.Validate(); err != nil {
+			return errorContent(err.Error()), true
+		}
+		resp, err := fetcher.FetchApostolicFathers(ctx, query)
+		if err != nil {
+			return errorContent(err.Error()), true
+		}
+		var buf bytes.Buffer
+		if err := output.RenderApostolicFathers(&buf, output.FormatJSON, resp); err != nil {
+			return errorContent("render: " + err.Error()), true
+		}
+		return []textContent{{Type: "text", Text: buf.String()}}, false
+	}
+
+	if (a.FromBook == "") != (a.ToBook == "") {
+		return errorContent("from_book and to_book must be used together"), true
+	}
+	limit := 50
+	if a.Limit != nil {
+		limit = *a.Limit
+	} else if a.CountOnly {
+		limit = 0
+	}
+	query := fhl.SEAFQuery{
+		Query:      a.Query,
+		Limit:      limit,
+		Offset:     a.Offset,
+		CountOnly:  a.CountOnly,
+		IndexOnly:  a.IndexOnly,
+		Simplified: a.Simplified,
+	}
+	if a.FromBook != "" {
+		from, ok := fhl.ParseApostolicFathersBook(a.FromBook)
+		if !ok {
+			return errorContent(fmt.Sprintf("unknown apostolic-fathers book %q for from_book (use list_books to see valid names)", a.FromBook)), true
+		}
+		to, ok := fhl.ParseApostolicFathersBook(a.ToBook)
+		if !ok {
+			return errorContent(fmt.Sprintf("unknown apostolic-fathers book %q for to_book (use list_books to see valid names)", a.ToBook)), true
+		}
+		query.RangeFrom = from.ID
+		query.RangeTo = to.ID
+	}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error()), true
+	}
+	resp, err := fetcher.FetchApostolicFathersSearch(ctx, query)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	var buf bytes.Buffer
+	if err := output.RenderApostolicFathersSearch(&buf, output.FormatJSON, query, resp); err != nil {
 		return errorContent("render: " + err.Error()), true
 	}
 	return []textContent{{Type: "text", Text: buf.String()}}, false
