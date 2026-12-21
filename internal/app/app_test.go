@@ -1081,6 +1081,51 @@ func TestRun_DictKeywordInvalidArgs(t *testing.T) {
 	}
 }
 
+type fakeDictTopFetcher struct {
+	response fhl.DictTopResponse
+	last     fhl.DictTopQuery
+}
+
+func (f *fakeDictTopFetcher) FetchDictTop(_ context.Context, q fhl.DictTopQuery) (fhl.DictTopResponse, error) {
+	f.last = q
+	return f.response, nil
+}
+
+func TestRun_DictTop(t *testing.T) {
+	fake := &fakeDictTopFetcher{response: fhl.DictTopResponse{
+		Testament: fhl.DictNT, Top: 2,
+		Entries: []fhl.DictTopEntry{
+			{Rank: 1, Word: "ὁ ἡ τό", Gloss: "視情況翻譯", Count: 20067},
+			{Rank: 2, Word: "καί", Gloss: "並且", Count: 9082},
+		},
+	}}
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"dict", "--top", "2"},
+		&stdout, &stderr, Dependencies{DictTopFetcher: fake})
+	if code != 0 || !strings.Contains(stdout.String(), "新約希臘文") || !strings.Contains(stdout.String(), "20067") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if fake.last.Top != 2 || fake.last.Testament != fhl.DictNT {
+		t.Fatalf("query = %+v", fake.last)
+	}
+}
+
+func TestRun_DictTopInvalidArgs(t *testing.T) {
+	for _, args := range [][]string{
+		{"dict", "--top", "2000"},
+		{"dict", "--top", "0"},
+		{"dict", "--top", "5", "--sn", "G26"},
+		{"dict", "--top", "5", "--keyword", "愛"},
+		{"dict", "--top", "5", "--simplified"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := Run(context.Background(), args, &stdout, &stderr, Dependencies{})
+		if code != usageExitCode {
+			t.Errorf("args %v: code = %d, want %d (stderr %q)", args, code, usageExitCode, stderr.String())
+		}
+	}
+}
+
 // --- apocrypha tests ---
 
 type fakeApocryphaFetcher struct {

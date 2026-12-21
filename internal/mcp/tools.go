@@ -19,6 +19,7 @@ type Dependencies struct {
 	SearchFetcher           fhl.SearchFetcher
 	DictFetcher             fhl.DictFetcher
 	DictKeywordFetcher      fhl.DictKeywordFetcher
+	DictTopFetcher          fhl.DictTopFetcher
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
 	TopicFetcher            fhl.TopicFetcher
 	ApocryphaFetcher        fhl.ApocryphaFetcher
@@ -124,7 +125,7 @@ func (ts *toolSet) list() []tool {
 		},
 		{
 			Name:        "dict",
-			Description: "Fetch an original-language dictionary entry from FHL sd.php by Strong's number, or reverse-lookup entries by keyword (keyword, mutually exclusive with sn; traditional Chinese or English, no simplified). Keyword results include 信望愛中文 and English dictionary sections only. Use G prefix for New Testament Greek (G26) and H prefix for Old Testament Hebrew (H26); the same number exists in both testaments (G26 agape vs H26 Abigail). Returns Chinese/English dictionary text and cognate words as JSON.",
+			Description: "Fetch an original-language dictionary entry from FHL sd.php by Strong's number, or reverse-lookup entries by keyword (keyword, mutually exclusive with sn/top; traditional Chinese or English, no simplified), or list the most frequent original-language words (top, 1-1000, mutually exclusive with sn/keyword). Keyword results include 信望愛中文 and English dictionary sections only. Use G prefix for New Testament Greek (G26) and H prefix for Old Testament Hebrew (H26); the same number exists in both testaments (G26 agape vs H26 Abigail). Returns Chinese/English dictionary text and cognate words as JSON.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -133,6 +134,7 @@ func (ts *toolSet) list() []tool {
 					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese (sn mode only)"},
 					"keyword":    map[string]any{"type": "string", "description": "Reverse-lookup entries by keyword, e.g. 愛 or love (mutually exclusive with sn)"},
 					"limit":      map[string]any{"type": "integer", "description": "Maximum entries per dictionary section for keyword mode (default 50; 0 = all)"},
+					"top":        map[string]any{"type": "integer", "description": "List the N most frequent original-language words for testament (1-1000, e.g. 200; mutually exclusive with sn/keyword)"},
 				},
 			},
 		},
@@ -512,6 +514,7 @@ type dictArgs struct {
 	Simplified bool      `json:"simplified"`
 	Keyword    string    `json:"keyword"`
 	Limit      *int      `json:"limit"`
+	Top        *int      `json:"top"`
 }
 
 func (ts *toolSet) callDict(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
@@ -526,6 +529,31 @@ func (ts *toolSet) callDict(ctx context.Context, raw json.RawMessage) ([]textCon
 		testament = fhl.DictOT
 	default:
 		return errorContent(fmt.Sprintf("unsupported testament %q (use nt or ot)", a.Testament)), true
+	}
+	if a.Top != nil {
+		if string(a.SN) != "" || a.Keyword != "" {
+			return errorContent("top and sn/keyword are mutually exclusive"), true
+		}
+		if a.Simplified {
+			return errorContent("simplified is not supported with top"), true
+		}
+		query := fhl.DictTopQuery{Testament: testament, Top: *a.Top}
+		if err := query.Validate(); err != nil {
+			return errorContent(err.Error()), true
+		}
+		fetcher := ts.deps.DictTopFetcher
+		if fetcher == nil {
+			fetcher = fhl.NewDictTopClient(nil)
+		}
+		resp, err := fetcher.FetchDictTop(ctx, query)
+		if err != nil {
+			return errorContent(err.Error()), true
+		}
+		var buf bytes.Buffer
+		if err := output.RenderDictTop(&buf, output.FormatJSON, resp); err != nil {
+			return errorContent("render: " + err.Error()), true
+		}
+		return []textContent{{Type: "text", Text: buf.String()}}, false
 	}
 	if a.Keyword != "" {
 		if string(a.SN) != "" {
@@ -560,7 +588,7 @@ func (ts *toolSet) callDict(ctx context.Context, raw json.RawMessage) ([]textCon
 		return []textContent{{Type: "text", Text: buf.String()}}, false
 	}
 	if string(a.SN) == "" {
-		return errorContent("one of sn or keyword is required"), true
+		return errorContent("one of sn, keyword, or top is required"), true
 	}
 	refTestament, snNumber, prefixed, err := fhl.ParseStrongRef(string(a.SN))
 	if err != nil {
