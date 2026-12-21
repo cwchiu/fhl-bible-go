@@ -1,259 +1,261 @@
 # fhl-bible-go
 
-A modern Go 1.27 CLI for retrieving Bible verses and commentaries from the [FHL Bible JSON API](https://bible.fhl.net/json/). Standard library only, single binary, no runtime dependencies.
+正體中文 | [English](README-en.md)
 
-## Install
+以現代 Go 1.27 撰寫的 CLI，可從 [FHL 聖經 JSON API](https://bible.fhl.net/json/) 查詢經文與註釋。僅使用標準函式庫、單一執行檔、無執行期相依套件。
+
+## 安裝
 
 ```powershell
 go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 ```
 
-Precompiled archives are also attached to each
-[GitHub Release](https://github.com/cwchiu/fhl-bible-go/releases):
+每個
+[GitHub Release](https://github.com/cwchiu/fhl-bible-go/releases) 也附有預先編譯的壓縮檔：
 
-| OS | Architectures | Archive |
+| 作業系統 | 架構 | 壓縮檔 |
 |---|---|---|
 | Windows | amd64, arm64 | `.zip` |
 | Linux | amd64, arm64 | `.tar.gz` |
 | macOS | amd64, arm64 | `.tar.gz` |
 
-## Commands
+## 指令
 
-### `verse` — fetch Bible verses
+### `verse` — 查詢經文
 
 ```powershell
-# Genesis 1:1 in traditional Chinese (default)
+# 創世記 1:1，正體中文（預設）
 .\fhl-bible-go.exe verse --book 1 --chapter 1 --verse 1
 
-# Whole chapter
+# 整章
 .\fhl-bible-go.exe verse --book 43 --chapter 3
 
-# Verse range
+# 經節範圍
 .\fhl-bible-go.exe verse --book 1 --chapter 1 --verse 1-5
 
-# Different translation
+# 不同譯本
 .\fhl-bible-go.exe verse --book 1 --chapter 1 --verse 1 --version unv
 
-# Original language (Hebrew OT / Greek NT)
+# 原文（舊約希伯來文／新約希臘文）
 .\fhl-bible-go.exe verse --book 1 --chapter 1 --verse 1 --version org
 
-# Machine-readable JSON output
+# 機器可讀的 JSON 輸出
 .\fhl-bible-go.exe verse --book 1 --chapter 1 --verse 1 --output json
 
-# Simplified Chinese
+# 簡體中文
 .\fhl-bible-go.exe verse --book 1 --chapter 1 --verse 1 --simplified
 
-# With Strong's numbers, shorter timeout, and debug logs
+# 附 Strong's number（原文編號）、較短的逾時，並顯示除錯記錄
 .\fhl-bible-go.exe verse --book 1 --chapter 1 --verse 1 --strong --timeout 5s --verbose
 
-# Reference string via qsb.php (Chinese abbreviation or full English name)
+# 透過 qsb.php 以參照字串查詢（中文簡稱或英文全名）
 .\fhl-bible-go.exe verse --ref "約 3:16"
 .\fhl-bible-go.exe verse --ref "John 3:16-18" --version esv
 ```
 
-| Flag | Default | Description |
+| 旗標 | 預設值 | 說明 |
 |---|---|---|
-| `--book` | required | Bible book ID (1–66). 1=Genesis, 66=Revelation. |
-| `--chapter` | required | Chapter number. |
-| `--verse` | (whole chapter) | Verse expression: `1`, `1-5`, `1,5,6`, `1-2,5,8-3`. |
-| `--ref` | — | Reference string via qsb.php, e.g. `約 3:16`, `John 3:16-18`, `創 1:1;約 3:16`. Cannot combine with `--book`/`--chapter`/`--verse`/`--strong`/`--simplified` (simplified Chinese not supported). Chinese full names (約翰福音) and English abbreviations (Jn) are not supported. The variant character 啓 is normalized to 啟 automatically (e.g. `啓 3:1` works). |
-| `--version` | `nstrunv` | FHL translation code (94 versions; run `versions` for the full categorized list). |
-| `--strong` | false | Include Strong's numbers. |
-| `--simplified` | false | Simplified Chinese (`gb=1`); default is traditional. |
-| `--output` | `text` | `text` for human-readable or `json` for machine-readable. |
-| `--timeout` | `15s` | Whole-request deadline. |
-| `--verbose` | false | Write debug logs to stderr. |
+| `--book` | 必填 | 聖經書卷 ID（1–66）。1=創世記，66=啟示錄。 |
+| `--chapter` | 必填 | 章號。 |
+| `--verse` | （整章） | 經節表示式：`1`、`1-5`、`1,5,6`、`1-2,5,8-3`。 |
+| `--ref` | — | 透過 qsb.php 的參照字串，例如 `約 3:16`、`John 3:16-18`、`創 1:1;約 3:16`。不可與 `--book`／`--chapter`／`--verse`／`--strong`／`--simplified` 併用（不支援簡體中文）。不支援中文全名（約翰福音）與英文縮寫（Jn）。異體字「啓」會自動正規化為「啟」（例如 `啓 3:1` 可用）。 |
+| `--version` | `nstrunv` | FHL 譯本代碼（共 94 種譯本；完整分類清單請執行 `versions`）。 |
+| `--strong` | false | 附上 Strong's number（原文編號）。 |
+| `--simplified` | false | 簡體中文（`gb=1`）；預設為正體中文。 |
+| `--output` | `text` | `text` 為人類可讀格式，`json` 為機器可讀格式。 |
+| `--timeout` | `15s` | 整個請求的期限。 |
+| `--verbose` | false | 將除錯記錄寫到 stderr。 |
 
-Available `--version` codes (run `verse --help` to see the full list):
+可用的 `--version` 代碼（完整清單請執行 `verse --help`）：
 
-| Code | Translation |
+| 代碼 | 譯本 |
 |---|---|
 | `unv` | 和合本 |
 | `rcuv` | 和合本 2010 |
 | `tcv2019` | 現代中文譯本 2019 |
 | `ncv` | 新譯本 |
-| `org` | 原文 (BHS Hebrew / UBS6 Greek) |
+| `org` | 原文 (BHS 希伯來文 / UBS6 希臘文) |
 | `esv` | ESV |
 | `kjv` | KJV |
 
-### `books` — list all 66 book IDs and names
+### `books` — 列出全部 66 卷書的 ID 與名稱
 
 ```powershell
-# Text table
+# 文字表格
 .\fhl-bible-go.exe books
 
-# JSON array
+# JSON 陣列
 .\fhl-bible-go.exe books --output json
 ```
 
-| Flag | Default | Description |
+| 旗標 | 預設值 | 說明 |
 |---|---|---|
-| `--output` | `text` | `text` or `json` |
+| `--output` | `text` | `text` 或 `json` |
 
-### `commentary` — fetch verse commentary
+### `commentary` — 查詢經文註釋
 
 ```powershell
-# Commentary for Genesis 1:10
+# 創世記 1:10 的註釋
 .\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10
 
-# Whole-chapter section (verse 0; some chapters have none — then add --verse)
+# 整章段落（第 0 節；有些章沒有整章段落——此時請加上 --verse）
 .\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 0
 
-# JSON output
+# JSON 輸出
 .\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10 --output json
 
-# List valid commentary sources (IDs for --source)
+# 列出有效的註釋來源（供 --source 使用的 ID）
 .\fhl-bible-go.exe commentary --list-sources
 
-# Cross-references only (source 4 = 串珠)
+# 僅串珠（來源 4 = 串珠）
 .\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 2 --source 4
 
-# Multiple sources
+# 多個來源
 .\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10 --source 3,4
 ```
 
-| Flag | Default | Description |
+| 旗標 | 預設值 | 說明 |
 |---|---|---|
-| `--book` | required | Bible book ID (1–66). Use `books` command for IDs. |
-| `--chapter` | required | Chapter number. |
-| `--verse` | `0` | Verse number (`0` = whole chapter section). |
-| `--source` | (default set) | Commentary source IDs, comma-separated (e.g. `3,4`; `4` = 串珠). |
-| `--list-sources` | false | List valid commentary sources and exit (cannot combine with other location flags). |
-| `--simplified` | false | Simplified Chinese. |
-| `--output` | `text` | `text` or `json`. |
-| `--timeout` | `15s` | Whole-request deadline. |
-| `--verbose` | false | Debug logs to stderr. |
+| `--book` | 必填 | 聖經書卷 ID（1–66）。ID 請用 `books` 指令查詢。 |
+| `--chapter` | 必填 | 章號。 |
+| `--verse` | `0` | 節號（`0` = 整章段落）。 |
+| `--source` | （預設集合） | 註釋來源 ID，以逗號分隔（例如 `3,4`；`4` = 串珠）。 |
+| `--list-sources` | false | 列出有效的註釋來源後結束（不可與其他位置旗標併用）。 |
+| `--simplified` | false | 簡體中文。 |
+| `--output` | `text` | `text` 或 `json`。 |
+| `--timeout` | `15s` | 整個請求的期限。 |
+| `--verbose` | false | 將除錯記錄寫到 stderr。 |
 
-### `commentary-search` — search commentary text （註釋搜尋）
+### `commentary-search` — 搜尋註釋內容（註釋搜尋）
 
-Search commentary content by keyword via the FHL `ssc.php` API. Results list **where** the keyword appears (book/chapter/verse range and commentary source), not the commentary text itself; fetch the full text with the `commentary` command. Text output ends with an example command for the first result.
+透過 FHL `ssc.php` API 以關鍵字搜尋註釋內容。結果列出關鍵字出現的**位置**（書卷／章／節範圍與註釋來源），而非註釋內文；完整內文請用 `commentary` 指令查詢。文字輸出最後會附上第一筆結果的範例指令。
 
-By default only source `3` （信望愛站註釋） is searched — this is stated explicitly because the API defaults to it silently. Use `--source` to search other commentary sources (see `commentary --list-sources`).
+預設僅搜尋來源 `3`（信望愛站註釋）——之所以明示，是因為 API 會默默地以此為預設。要搜尋其他註釋來源請用 `--source`（見 `commentary --list-sources`）。
 
-> **Note:** The API returns all matches at once and fails when a keyword matches more than 500 records; use a longer keyword or a specific `--source` then. `--limit`/`--offset` page through results on the client side.
+> **注意：** API 會一次回傳所有符合的結果；若關鍵字符合超過 500 筆記錄，API 會失敗，此時請改用較長的關鍵字或指定特定的 `--source`。`--limit`／`--offset` 是在用戶端對結果分頁。
 
 ```powershell
-# Search 信望愛站註釋 (default source 3) for 恩典
+# 在信望愛站註釋（預設來源 3）中搜尋「恩典」
 .\fhl-bible-go.exe commentary-search --query 恩典
 
-# Search other sources, second page, JSON output
+# 搜尋其他來源、第二頁、JSON 輸出
 .\fhl-bible-go.exe commentary-search --query 恩典 --source 3,8 --limit 50 --offset 50 --output json
 ```
 
-| Flag | Default | Description |
+| 旗標 | 預設值 | 說明 |
 |---|---|---|
-| `--query` | required | Keyword to search in commentary text. |
-| `--source` | `3` | Commentary source IDs, comma-separated (default `3` = 信望愛站註釋）. |
-| `--limit` | `50` | Maximum records to show, 0–500 (`0` = all matches). |
-| `--offset` | `0` | Records to skip. |
-| `--simplified` | false | Simplified Chinese. |
-| `--output` | `text` | `text` or `json` (JSON: `{total, offset, limit, record}`). |
-| `--timeout` | `15s` | Whole-request deadline. |
-| `--verbose` | false | Debug logs to stderr. |
+| `--query` | 必填 | 要在註釋內文中搜尋的關鍵字。 |
+| `--source` | `3` | 註釋來源 ID，以逗號分隔（預設 `3` = 信望愛站註釋）。 |
+| `--limit` | `50` | 最多顯示的記錄數，0–500（`0` = 全部符合的結果）。 |
+| `--offset` | `0` | 要略過的記錄數。 |
+| `--simplified` | false | 簡體中文。 |
+| `--output` | `text` | `text` 或 `json`（JSON：`{total, offset, limit, record}`）。 |
+| `--timeout` | `15s` | 整個請求的期限。 |
+| `--verbose` | false | 將除錯記錄寫到 stderr。 |
 
-### `words` — fetch word analysis (字彙分析)
+### `words` — 查詢字彙分析
 
-Fetch original-language word analysis from the FHL `qp.php` API. Each word in the verse shows its Strong's number, grammatical form, root, and Chinese meaning.
+透過 FHL `qp.php` API 查詢原文字彙分析。該節每個字都會顯示其 Strong's number（原文編號）、文法形式、字根與中文意義。
 
-> **Note:** Not all 66 books have word analysis data. Books without data return an API error.
+> **注意：** 並非全部 66 卷書都有字彙分析資料。沒有資料的書卷會回傳 API 錯誤。
 
 ```powershell
-# Word analysis for Genesis 1:10
+# 創世記 1:10 的字彙分析
 .\fhl-bible-go.exe words --book 1 --chapter 1 --verse 10
 
-# JSON output
+# JSON 輸出
 .\fhl-bible-go.exe words --book 1 --chapter 1 --verse 10 --output json
 
-# Simplified Chinese
+# 簡體中文
 .\fhl-bible-go.exe words --book 1 --chapter 1 --verse 10 --simplified
 ```
 
-| Flag | Default | Description |
+| 旗標 | 預設值 | 說明 |
 |---|---|---|
-| `--book` | required | Bible book ID (1–66). |
-| `--chapter` | required | Chapter number. |
-| `--verse` | required | Verse number (≥1; qp.php requires a specific verse). |
-| `--simplified` | false | Simplified Chinese. |
-| `--output` | `text` | `text` or `json`. |
-| `--timeout` | `15s` | Whole-request deadline. |
-| `--verbose` | false | Debug logs to stderr. |
+| `--book` | 必填 | 聖經書卷 ID（1–66）。 |
+| `--chapter` | 必填 | 章號。 |
+| `--verse` | 必填 | 節號（≥1；qp.php 需要指定特定的節）。 |
+| `--simplified` | false | 簡體中文。 |
+| `--output` | `text` | `text` 或 `json`。 |
+| `--timeout` | `15s` | 整個請求的期限。 |
+| `--verbose` | false | 將除錯記錄寫到 stderr。 |
 
-### `search` — search verses by keyword or Strong's number （經文搜尋）
+### `search` — 以關鍵字或 Strong's number（原文編號）搜尋經文（經文搜尋）
 
-Search Bible verses via the FHL `se.php` API, by keyword or by Greek/Hebrew Strong's number.
+透過 FHL `se.php` API 搜尋聖經經文，可用關鍵字，或用希臘文／希伯來文 Strong's number（原文編號）。
 
-> **Note:** `--limit` affects the reported count: `record_count` is the number of records returned, not the total number of matches. Use `--count-only` for the total.
+> **注意：** `--limit` 會影響回報的數量：`record_count` 是回傳的記錄數，而非符合的總數。總數請用 `--count-only` 查詢。
 
 ```powershell
-# Keyword search (default version unv, limit 100)
+# 關鍵字搜尋（預設譯本 unv，limit 100）
 .\fhl-bible-go.exe search --query 愛
 
-# New Testament only, JSON output
+# 僅新約，JSON 輸出
 .\fhl-bible-go.exe search --query 愛 --range nt --output json
 
-# Greek Strong's number search (26 = agape)
+# 希臘文 Strong's number 搜尋（26 = agape）
 .\fhl-bible-go.exe search --query 26 --orig greek
 
-# Hebrew Strong's number within a book range (Genesis–Malachi)
+# 在書卷範圍內搜尋希伯來文 Strong's number（創世記–瑪拉基書）
 .\fhl-bible-go.exe search --query 157 --orig hebrew --from-book 1 --to-book 39
 
-# Total match count only / references only
+# 僅符合總數／僅參照
 .\fhl-bible-go.exe search --query 愛 --count-only
 .\fhl-bible-go.exe search --query 愛 --index-only --limit 0
 ```
 
-| Flag | Default | Description |
+| 旗標 | 預設值 | 說明 |
 |---|---|---|
-| `--query` | required | Keyword, or a positive Strong's number with `--orig greek`/`hebrew`. |
-| `--orig` | `keyword` | Search mode: `keyword`, `greek`, or `hebrew`. |
-| `--version` | `unv` | FHL Bible version code. |
-| `--range` | `all` | `all`, `nt`, or `ot`. Conflicts with `--from-book`/`--to-book`. |
-| `--from-book` | — | First book ID (1–66); must be used with `--to-book`. |
-| `--to-book` | — | Last book ID (1–66); must be used with `--from-book`. |
-| `--limit` | `100` | Maximum records to return (`0` = no limit parameter, API returns all matches). |
-| `--offset` | `0` | Records to skip. |
-| `--count-only` | false | Print only the total number of matches. |
-| `--index-only` | false | Print only verse references, without verse text. |
-| `--simplified` | false | Simplified Chinese. |
-| `--output` | `text` | `text` or `json`. |
-| `--timeout` | `15s` | Whole-request deadline. |
-| `--verbose` | false | Debug logs to stderr. |
+| `--query` | 必填 | 關鍵字；或搭配 `--orig greek`／`hebrew` 使用的正整數 Strong's number。 |
+| `--orig` | `keyword` | 搜尋模式：`keyword`、`greek` 或 `hebrew`。 |
+| `--version` | `unv` | FHL 聖經譯本代碼。 |
+| `--range` | `all` | `all`、`nt` 或 `ot`。與 `--from-book`／`--to-book` 衝突。 |
+| `--from-book` | — | 起始書卷 ID（1–66）；必須與 `--to-book` 一起使用。 |
+| `--to-book` | — | 結束書卷 ID（1–66）；必須與 `--from-book` 一起使用。 |
+| `--limit` | `100` | 最多回傳的記錄數（`0` = 不傳 limit 參數，API 回傳所有符合的結果）。 |
+| `--offset` | `0` | 要略過的記錄數。 |
+| `--count-only` | false | 僅印出符合的總數。 |
+| `--index-only` | false | 僅印出經文參照，不附經文內文。 |
+| `--simplified` | false | 簡體中文。 |
+| `--output` | `text` | `text` 或 `json`。 |
+| `--timeout` | `15s` | 整個請求的期限。 |
+| `--verbose` | false | 將除錯記錄寫到 stderr。 |
 
-### `dict` — original-language dictionary (原文字典)
+### `dict` — 原文字典
 
-Fetch a Strong's-number dictionary entry from the FHL `sd.php` API, including Chinese/English text and cognate words (同源字, New Testament only). Use the Strong's numbers shown by the `words` command.
+透過 FHL `sd.php` API 查詢 Strong's number（原文編號）字典條目，包括中文／英文內文與同源字（僅新約）。請使用 `words` 指令顯示的 Strong's number。
 
-The same number exists in both testaments — G26 is ἀγάπη (agape) but H26 is אֲבִיגַיִל (Abigail) — so prefer the `G`/`H` prefix on `--sn`. A bare number falls back to `--testament` (default `nt`); a prefix that conflicts with an explicit `--testament` is an error.
+同一個編號在新舊約都存在——G26 是 ἀγάπη（agape），但 H26 是 אֲבִיגַיִל（Abigail）——因此 `--sn` 建議加上 `G`／`H` 前綴。未加前綴的編號會改用 `--testament`（預設 `nt`）；若前綴與明確指定的 `--testament` 衝突，則會報錯。
 
 ```powershell
-# New Testament Greek G26 (agape)
+# 新約希臘文 G26（agape）
 .\fhl-bible-go.exe dict --sn G26
 
-# Old Testament Hebrew H26 (Abigail) — a different word from G26
+# 舊約希伯來文 H26（Abigail）——與 G26 是不同的字
 .\fhl-bible-go.exe dict --sn H26
 
-# Hebrew H7225 (reshith); bare number + --testament also works
+# 希伯來文 H7225（reshith）；純數字加上 --testament 也可以
 .\fhl-bible-go.exe dict --sn 7225 --testament ot
 
-# JSON output
+# JSON 輸出
 .\fhl-bible-go.exe dict --sn G26 --output json
 ```
 
-| Flag | Default | Description |
+| 旗標 | 預設值 | 說明 |
 |---|---|---|
-| `--sn` | — | Strong's number: `G26` (NT Greek) or `H26` (OT Hebrew); bare number uses `--testament`. |
-| `--testament` | `nt` | For bare `--sn` numbers: `nt` (Greek) or `ot` (Hebrew). |
-| `--keyword` | — | Reverse-lookup by keyword (mutually exclusive with `--sn`). |
-| `--limit` | `50` | Max entries per section for `--keyword` (`0` = all). |
-| `--top` | `200` | List the N most frequent original-language words (1–1000; mutually exclusive with `--sn`/`--keyword`). |
-| `--simplified` | false | Simplified Chinese (`--sn` mode only). |
-| `--output` | `text` | `text` or `json`. |
-| `--timeout` | `15s` | Whole-request deadline. |
-| `--verbose` | false | Debug logs to stderr. |
+| `--sn` | — | Strong's number（原文編號）：`G26`（新約希臘文）或 `H26`（舊約希伯來文）；純數字則搭配 `--testament`。 |
+| `--testament` | `nt` | 供純數字的 `--sn` 使用：`nt`（希臘文）或 `ot`（希伯來文）。 |
+| `--keyword` | — | 以關鍵字反查（與 `--sn` 互斥）。 |
+| `--limit` | `50` | `--keyword` 每個區段的最多筆數（`0` = 全部）。 |
+| `--top` | `200` | 列出出現頻率最高的 N 個原文詞（1–1000；與 `--sn`／`--keyword` 互斥）。 |
+| `--simplified` | false | 簡體中文（僅限 `--sn` 模式）。 |
+| `--output` | `text` | `text` 或 `json`。 |
+| `--timeout` | `15s` | 整個請求的期限。 |
+| `--verbose` | false | 將除錯日誌輸出到 stderr。 |
 
-An unknown Strong's number prints a not-found message and exits 0.
+查無此 Strong's number（原文編號）時，會印出查無資料的訊息並以 0 結束。
 
-Reverse lookup by keyword (mutually exclusive with `--sn`; traditional Chinese or English, no `--simplified`):
+以關鍵字反查（與 `--sn` 互斥；可用繁體中文或英文，不支援 `--simplified`）：
 
 ```powershell
 .\fhl-bible-go.exe dict --keyword 愛
@@ -261,93 +263,93 @@ Reverse lookup by keyword (mutually exclusive with `--sn`; traditional Chinese o
 .\fhl-bible-go.exe dict --keyword 愛 --testament ot
 ```
 
-Frequency word list (mutually exclusive with `--sn`/`--keyword`; `--testament` picks Greek/Hebrew):
+詞頻表（與 `--sn`／`--keyword` 互斥；以 `--testament` 選擇希臘文／希伯來文）：
 
 ```powershell
 .\fhl-bible-go.exe dict --top 200
 .\fhl-bible-go.exe dict --top 50 --testament ot
 ```
 
-Top results come from the FHL `flash.php` page (rank, word, Chinese gloss, occurrence count). `--top` defaults to 200 and is capped at 1000; `flash.php` returns an empty page above that instead of truncating.
+詞頻結果來自 FHL 的 `flash.php` 頁面（排名、詞彙、中文釋義、出現次數）。`--top` 預設為 200，上限為 1000；超過上限時，`flash.php` 會回傳空白頁面，而不是截斷結果。
 
-Keyword results come from the FHL `sdict.php` page and include only the 信望愛中文 and English dictionary sections (the 浸宣中文 section is licensed for the FHL site only and is never output). `--limit` (default 50, `0` = all) applies per section.
+關鍵字查詢結果來自 FHL 的 `sdict.php` 頁面，只包含信望愛中文與英文兩個字典區段（浸宣中文區段的授權僅限 FHL 網站使用，絕不輸出）。`--limit`（預設 50，`0` = 全部）分別套用到每個區段。
 
-### `topic` — topical Bible study （主題查經）
+### `topic` — 主題查經
 
-Look up Torrey/Nave topical entries via the FHL `st.php` API. Pick exactly one mode: `--query` (keyword substring match on topic names), `--id` (numeric topic ID), or `--list` (browse the topic index). By default only `torrey-zh` (Torrey 中譯） is searched; use `--book all` to search all four books (`torrey-en`, `naves-en`, `torrey-zh`, `naves-zh`). Outline text embeds verse references like `#來 11:1|`, kept verbatim.
+透過 FHL 的 `st.php` API 查詢 Torrey／Nave 主題條目。請恰好選擇一種模式：`--query`（以關鍵字對主題名稱做子字串比對）、`--id`（數字型主題 ID），或 `--list`（瀏覽主題索引）。預設只搜尋 `torrey-zh`（Torrey 中譯）；使用 `--book all` 可搜尋全部四本（`torrey-en`、`naves-en`、`torrey-zh`、`naves-zh`）。大綱文字中內嵌的經文參照如 `#來 11:1|`，會原樣保留。
 
 ```powershell
-# Keyword search (default book torrey-zh, limit 10)
+# 關鍵字搜尋（預設書目 torrey-zh，上限 10 筆）
 .\fhl-bible-go.exe topic --query 信心
 
-# Search all four books, topic names only
+# 搜尋全部四本，只列主題名稱
 .\fhl-bible-go.exe topic --query 信心 --book all --index-only
 
-# Fetch one topic by ID
+# 以 ID 取得單一主題
 .\fhl-bible-go.exe topic --id 191
 
-# Browse the topic index (all entries by default)
+# 瀏覽主題索引（預設列出全部條目）
 .\fhl-bible-go.exe topic --list --book torrey-en --limit 5
 ```
 
-| Flag | Default | Description |
+| 旗標 | 預設值 | 說明 |
 |---|---|---|
-| `--query` | — | Keyword matched against topic names (substring). |
-| `--book` | `torrey-zh` | `torrey-en`, `naves-en`, `torrey-zh`, `naves-zh`, or `all` (all four books). |
-| `--id` | — | Numeric topic ID (e.g. `191` for 信心 in torrey-zh). |
-| `--list` | false | List the topic index of the selected book. |
-| `--limit` | `10` | Maximum records to show (`0` = all; `--list` defaults to all). |
-| `--offset` | `0` | Records to skip. |
-| `--index-only` | false | List id/topic/book only, without outline text. |
-| `--count-only` | false | Print only the total match count. |
-| `--simplified` | false | Simplified Chinese. |
-| `--output` | `text` | `text` or `json`. |
-| `--timeout` | `15s` | Whole-request deadline. |
-| `--verbose` | false | Debug logs to stderr. |
+| `--query` | — | 用來比對主題名稱的關鍵字（子字串）。 |
+| `--book` | `torrey-zh` | `torrey-en`、`naves-en`、`torrey-zh`、`naves-zh`，或 `all`（全部四本）。 |
+| `--id` | — | 數字型主題 ID（例如 torrey-zh 中信心的 `191`）。 |
+| `--list` | false | 列出所選書目的主題索引。 |
+| `--limit` | `10` | 最多顯示的筆數（`0` = 全部；`--list` 預設為全部）。 |
+| `--offset` | `0` | 要跳過的筆數。 |
+| `--index-only` | false | 只列出 id／主題／書目，不含大綱文字。 |
+| `--count-only` | false | 只印出符合的總筆數。 |
+| `--simplified` | false | 簡體中文。 |
+| `--output` | `text` | `text` 或 `json`。 |
+| `--timeout` | `15s` | 整個請求的期限。 |
+| `--verbose` | false | 將除錯日誌輸出到 stderr。 |
 
-### `apocrypha` — deuterocanonical books （次經）
+### `apocrypha` — 次經
 
-Read or search the 15 apocrypha books via the FHL `qsub.php` (read) and `sesub.php` (search) APIs. Pick exactly one mode: `--list-books` (the 15 books), `--book` with `--chapter` (read; `--verse 1` or `1-5`, omit for the whole chapter), or `--query` (keyword search).
+透過 FHL 的 `qsub.php`（閱讀）與 `sesub.php`（搜尋）API，閱讀或搜尋 15 卷次經。請恰好選擇一種模式：`--list-books`（15 卷書目）、`--book` 搭配 `--chapter`（閱讀；`--verse 1` 或 `1-5`，省略則為整章），或 `--query`（關鍵字搜尋）。
 
-Book names accept the Chinese abbreviation, full Chinese name, or English abbreviation (e.g. `馬一`, `瑪喀比傳上卷`, or `1Mc`); an unknown name points you at `--list-books`. Search can be limited with `--from-book`/`--to-book` (same names, must be used together).
+書名可接受中文簡稱、中文全名或英文縮寫（例如 `馬一`、`瑪喀比傳上卷` 或 `1Mc`）；輸入未知書名時會提示使用 `--list-books`。搜尋可用 `--from-book`／`--to-book` 限定範圍（書名格式相同，必須一起使用）。
 
-Versions are `c1933` (default) or `chdc`; the `chdc` text contains HTML markup, which is stripped before output (both text and JSON). `--simplified` only works with `--query`: `qsub.php` misparses the book name when simplified output is requested (`gb=1` falls back to 拉上）, while `sesub.php` handles it correctly — a traditional keyword still matches and results come back simplified.
+譯本為 `c1933`（預設）或 `chdc`；`chdc` 內文含有 HTML 標記，輸出前會先移除（文字與 JSON 皆然）。`--simplified` 只能搭配 `--query` 使用：要求簡體輸出時，`qsub.php` 會誤判書名（`gb=1` 會退回拉上），而 `sesub.php` 則能正確處理——繁體關鍵字仍可比對，結果會以簡體回傳。
 
 ```powershell
-# List the 15 apocrypha books
+# 列出 15 卷次經
 .\fhl-bible-go.exe apocrypha --list-books
 
-# Read 1 Maccabees 1:1 (book by English abbreviation; 馬一 / 瑪喀比傳上卷 also work)
+# 閱讀瑪喀比傳上卷 1:1（以英文縮寫指定書卷；馬一／瑪喀比傳上卷也可以）
 .\fhl-bible-go.exe apocrypha --book 1Mc --chapter 1 --verse 1
 
-# Whole chapter, chdc translation (HTML stripped)
+# 整章，chdc 譯本（已移除 HTML）
 .\fhl-bible-go.exe apocrypha --book 比 --chapter 1 --version chdc
 
-# Keyword search (default limit 50), optionally within a book range
+# 關鍵字搜尋（預設上限 50 筆），可選擇限定書卷範圍
 .\fhl-bible-go.exe apocrypha --query 敬畏 --limit 2
 .\fhl-bible-go.exe apocrypha --query 敬畏 --from-book 馬一 --to-book 比 --simplified
 ```
 
-| Flag | Default | Description |
+| 旗標 | 預設值 | 說明 |
 |---|---|---|
-| `--list-books` | false | List the 15 apocrypha books and exit. |
-| `--book` | — | Book: Chinese abbreviation, full name, or English abbreviation (e.g. `馬一`/`瑪喀比傳上卷`/`1Mc`). |
-| `--chapter` | — | Chapter number (required with `--book`). |
-| `--verse` | (whole chapter) | Verse or range: `1` or `1-5`. |
-| `--query` | — | Keyword to search in apocrypha verses. |
-| `--from-book` | — | First book of the search range; must be used with `--to-book` (same names as `--book`). |
-| `--to-book` | — | Last book of the search range; must be used with `--from-book`. |
-| `--limit` | `50` | Maximum search records to return (`0` = no limit parameter, API returns all matches). |
-| `--offset` | `0` | Search records to skip. |
-| `--index-only` | false | Print only verse references, without verse text (search only). |
-| `--count-only` | false | Print only the total number of matches (search only; without an explicit `--limit` no limit is sent, since the API would otherwise cap the count at the limit). |
-| `--simplified` | false | Simplified Chinese (search only; reading with it is an error, see above). |
-| `--version` | `c1933` | Apocrypha translation: `c1933` or `chdc` (HTML markup stripped). |
-| `--output` | `text` | `text` or `json`. |
-| `--timeout` | `15s` | Whole-request deadline. |
-| `--verbose` | false | Debug logs to stderr. |
+| `--list-books` | false | 列出 15 卷次經後結束。 |
+| `--book` | — | 書卷：中文簡稱、中文全名或英文縮寫（例如 `馬一`／`瑪喀比傳上卷`／`1Mc`）。 |
+| `--chapter` | — | 章號（搭配 `--book` 時必填）。 |
+| `--verse` | （整章） | 節或節範圍：`1` 或 `1-5`。 |
+| `--query` | — | 要在次經經文中搜尋的關鍵字。 |
+| `--from-book` | — | 搜尋範圍的起始書卷；必須與 `--to-book` 一起使用（書名格式與 `--book` 相同）。 |
+| `--to-book` | — | 搜尋範圍的結束書卷；必須與 `--from-book` 一起使用。 |
+| `--limit` | `50` | 最多回傳的搜尋筆數（`0` = 不傳上限參數，API 回傳全部符合結果）。 |
+| `--offset` | `0` | 要跳過的搜尋筆數。 |
+| `--index-only` | false | 只印出經文參照，不含經文（僅限搜尋）。 |
+| `--count-only` | false | 只印出符合的總筆數（僅限搜尋；未明確指定 `--limit` 時不傳上限，否則 API 會把筆數截到上限值）。 |
+| `--simplified` | false | 簡體中文（僅限搜尋；閱讀時使用會報錯，見上文）。 |
+| `--version` | `c1933` | 次經譯本：`c1933` 或 `chdc`（已移除 HTML 標記）。 |
+| `--output` | `text` | `text` 或 `json`。 |
+| `--timeout` | `15s` | 整個請求的期限。 |
+| `--verbose` | false | 將除錯日誌輸出到 stderr。 |
 
-The 15 books (`--list-books` prints the same table; note 以斯帖補編 uses `engs` `Re`, which only means Esther additions within the apocrypha endpoints):
+15 卷書目如下（`--list-books` 會印出相同的表格；請注意以斯帖補編使用的 `engs` 是 `Re`，該代碼只在次經端點中代表以斯帖補編）：
 
 | ID | 簡稱 | 全名 | engs |
 |---|---|---|---|
@@ -367,43 +369,43 @@ The 15 books (`--list-books` prints the same table; note 以斯帖補編 uses `e
 | 114 | 勒 | 比勒與大龍 | `Bel` |
 | 115 | 斯補 | 以斯帖補編 | `Re` |
 
-### `apostolic-fathers` — Apostolic Fathers （使徒教父著作）
+### `apostolic-fathers` — 使徒教父著作
 
-Read or search the 17 Apostolic Fathers works via the FHL `qaf.php` (read) and `seaf.php` (search) APIs. Pick exactly one mode: `--list-books` (the 17 works), `--book` with `--chapter` (read; `--verse 1` or `1-5`, omit for the whole chapter), or `--query` (keyword search). The seven letters of Ignatius are separate works (203–209), and 十二使徒遺訓 is 212.
+透過 FHL 的 `qaf.php`（閱讀）與 `seaf.php`（搜尋）API，閱讀或搜尋 17 部使徒教父著作。請恰好選擇一種模式：`--list-books`（17 部著作）、`--book` 搭配 `--chapter`（閱讀；`--verse 1` 或 `1-5`，省略則為整章），或 `--query`（關鍵字搜尋）。伊格那丟的七封書信是各自獨立的著作（203–209），十二使徒遺訓為 212。
 
-Book names accept the full Chinese name or English abbreviation (e.g. `革利免一書` or `1 Clem.`); an unknown name points you at `--list-books`. Search can be limited with `--from-book`/`--to-book` (same names, must be used together), and results may include whole-work introductions (shown as 整卷導論， `chap=0`/`sec=0` in JSON). The translation is fixed （黃錫木主編《使徒教父著作》); HTML markup in the text is stripped before output. `--simplified` works in both read and search modes.
+書名可接受中文全名或英文縮寫（例如 `革利免一書` 或 `1 Clem.`）；輸入未知書名時會提示使用 `--list-books`。搜尋可用 `--from-book`／`--to-book` 限定範圍（書名格式相同，必須一起使用），結果可能包含整部著作的導論（顯示為整卷導論，JSON 中為 `chap=0`／`sec=0`）。譯本固定（黃錫木主編《使徒教父著作》）；內文中的 HTML 標記會在輸出前移除。`--simplified` 在閱讀與搜尋模式皆可使用。
 
 ```powershell
-# List the 17 works
+# 列出 17 部著作
 .\fhl-bible-go.exe apostolic-fathers --list-books
 
-# Read 1 Clement 1:1 (book by English abbreviation; 革利免一書 also works)
+# 閱讀革利免一書 1:1（以英文縮寫指定書卷；革利免一書也可以）
 .\fhl-bible-go.exe apostolic-fathers --book "1 Clem." --chapter 1 --verse 1
 
-# Keyword search (default limit 50), optionally within a work range
+# 關鍵字搜尋（預設上限 50 筆），可選擇限定著作範圍
 .\fhl-bible-go.exe apostolic-fathers --query 敬畏 --limit 2
 .\fhl-bible-go.exe apostolic-fathers --query 敬畏 --from-book 革利免一書 --to-book 革利免二書
 ```
 
-| Flag | Default | Description |
+| 旗標 | 預設值 | 說明 |
 |---|---|---|
-| `--list-books` | false | List the 17 works and exit. |
-| `--book` | — | Work: full Chinese name or English abbreviation (e.g. `革利免一書`/`1 Clem.`). |
-| `--chapter` | — | Chapter number (required with `--book`). |
-| `--verse` | (whole chapter) | Verse or range: `1` or `1-5`. |
-| `--query` | — | Keyword to search in Apostolic Fathers text. |
-| `--from-book` | — | First work of the search range; must be used with `--to-book` (same names as `--book`). |
-| `--to-book` | — | Last work of the search range; must be used with `--from-book`. |
-| `--limit` | `50` | Maximum search records to return (`0` = no limit parameter, API returns all matches). |
-| `--offset` | `0` | Search records to skip. |
-| `--index-only` | false | Print only references, without text (search only). |
-| `--count-only` | false | Print only the total number of matches (search only). |
-| `--simplified` | false | Simplified Chinese (read and search). |
-| `--output` | `text` | `text` or `json`. |
-| `--timeout` | `15s` | Whole-request deadline. |
-| `--verbose` | false | Debug logs to stderr. |
+| `--list-books` | false | 列出 17 部著作後結束。 |
+| `--book` | — | 著作：中文全名或英文縮寫（例如 `革利免一書`／`1 Clem.`）。 |
+| `--chapter` | — | 章號（搭配 `--book` 時必填）。 |
+| `--verse` | （整章） | 節或節範圍：`1` 或 `1-5`。 |
+| `--query` | — | 要在使徒教父著作內文中搜尋的關鍵字。 |
+| `--from-book` | — | 搜尋範圍的起始著作；必須與 `--to-book` 一起使用（書名格式與 `--book` 相同）。 |
+| `--to-book` | — | 搜尋範圍的結束著作；必須與 `--from-book` 一起使用。 |
+| `--limit` | `50` | 最多回傳的搜尋筆數（`0` = 不傳上限參數，API 回傳全部符合結果）。 |
+| `--offset` | `0` | 要跳過的搜尋筆數。 |
+| `--index-only` | false | 只印出參照，不含內文（僅限搜尋）。 |
+| `--count-only` | false | 只印出符合的總筆數（僅限搜尋）。 |
+| `--simplified` | false | 簡體中文（閱讀與搜尋皆可）。 |
+| `--output` | `text` | `text` 或 `json`。 |
+| `--timeout` | `15s` | 整個請求的期限。 |
+| `--verbose` | false | 將除錯日誌輸出到 stderr。 |
 
-The 17 works (`--list-books` prints the same table):
+17 部著作如下（`--list-books` 會印出相同的表格）：
 
 | ID | 全名 | engs |
 |---|---|---|
@@ -425,97 +427,97 @@ The 17 works (`--list-books` prints the same table):
 | 216 | 帕皮亞殘篇 | `Frag. Papias` |
 | 217 | 衆長老的傳統 | `Trad. Elders` |
 
-### `places` — places and objects in a verse （地點/物件）
+### `places` — 經文中的地點/物件
 
-List the places and objects mentioned in a verse via the FHL `sobj.php` API, with coordinates. `--book` accepts a book ID (1–66), Chinese abbreviation, English name, or FHL abbreviation (e.g. `8`, `得`, or `Ruth`); omit `--verse` for the whole chapter (`--verse` also accepts ranges/lists like `1-3` or `1,2`).
+透過 FHL 的 `sobj.php` API，列出某節經文中提到的地點/物件，並附座標。`--book` 可接受書卷 ID（1–66）、中文簡稱、英文名稱或 FHL 縮寫（例如 `8`、`得` 或 `Ruth`）；省略 `--verse` 則為整章（`--verse` 也可接受 `1-3` 或 `1,2` 等範圍／清單）。
 
-Text output shows each record's Chinese/English/modern names, a `[地點]`/`[物件]` marker, the first coordinate (polylines such as rivers are marked `（路線，共 N 點）`), the `exp5` description, and a `[有照片/影音]` marker when photos/media exist (`has_collect=1`). JSON output preserves every field verbatim, including the full `objpath`. Use `--sites-only` to hide objects (`is_site=0`) and list only places. A verse with no places/objects prints a not-found message and exits 0.
+文字輸出會顯示每筆紀錄的中文／英文／現代名稱、`[地點]`／`[物件]` 標記、第一個座標（河流等折線會標示 `（路線，共 N 點）`）、`exp5` 說明，以及有照片／影音時的 `[有照片/影音]` 標記（`has_collect=1`）。JSON 輸出會原樣保留每個欄位，包括完整的 `objpath`。使用 `--sites-only` 可隱藏物件（`is_site=0`），只列出地點。某節經文若沒有地點/物件，會印出查無資料的訊息並以 0 結束。
 
 ```powershell
-# Places/objects in Ruth 1:2 (book by ID; 得 or Ruth also work)
+# 路得記 1:2 的地點/物件（以 ID 指定書卷；得或 Ruth 也可以）
 .\fhl-bible-go.exe places --book 8 --chapter 1 --verse 2
 
-# Whole chapter, places only
+# 整章，只列地點
 .\fhl-bible-go.exe places --book 1 --chapter 2 --sites-only
 
-# Verse range, JSON output (full objpath polyline)
+# 節範圍，JSON 輸出（完整的 objpath 折線）
 .\fhl-bible-go.exe places --book 8 --chapter 1 --verse 1-3 --output json
 ```
 
-| Flag | Default | Description |
+| 旗標 | 預設值 | 說明 |
 |---|---|---|
-| `--book` | required | Book ID (1–66), Chinese abbreviation, English name, or FHL abbreviation (e.g. `8`/`得`/`Ruth`). |
-| `--chapter` | required | Chapter number. |
-| `--verse` | (whole chapter) | Verse expression: `2`, `1-3`, or `1,2`. |
-| `--sites-only` | false | Only list places (`is_site=1`), hiding objects. |
-| `--output` | `text` | `text` or `json` (JSON keeps the full `objpath` and all fields). |
-| `--timeout` | `15s` | Whole-request deadline. |
-| `--verbose` | false | Debug logs to stderr. |
+| `--book` | 必填 | 書卷 ID（1–66）、中文簡稱、英文名稱或 FHL 縮寫（例如 `8`／`得`／`Ruth`）。 |
+| `--chapter` | 必填 | 章號。 |
+| `--verse` | （整章） | 節的表示式：`2`、`1-3` 或 `1,2`。 |
+| `--sites-only` | false | 只列出地點（`is_site=1`），隱藏物件。 |
+| `--output` | `text` | `text` 或 `json`（JSON 保留完整的 `objpath` 與所有欄位）。 |
+| `--timeout` | `15s` | 整個請求的期限。 |
+| `--verbose` | false | 將除錯日誌輸出到 stderr。 |
 
-### `versions` — list Bible translations （譯本清單）
+### `versions` — 譯本清單
 
-List the 94 translation version codes from the [FHL homepage](https://bible.fhl.net/index.html), grouped by category （中文譯本、珍本、英文、原文、台語、客語、原住民族語、外語）, plus the `org` alias. Use these codes as `--version` for `verse`/`search`. Rare or partial translations are listed as-is; querying a book they do not contain returns the usual not-found result.
+列出 [FHL 首頁](https://bible.fhl.net/index.html) 上的 94 個譯本代碼，依類別分組（中文譯本、珍本、英文、原文、台語、客語、原住民族語、外語），並附 `org` 別名。這些代碼可作為 `verse`／`search` 的 `--version` 使用。珍本或不完整的譯本照原樣列出；查詢其未收錄的書卷時，會回傳一般的查無資料結果。
 
 ```powershell
-# All versions grouped by category
+# 依分類列出所有譯本
 .\fhl-bible-go.exe versions
 
-# One category only
+# 只列出單一分類
 .\fhl-bible-go.exe versions --category 英文
 
-# JSON output (code/name/category)
+# JSON 輸出（code/name/category）
 .\fhl-bible-go.exe versions --output json
 ```
 
-| Flag | Default | Description |
+| 旗標 | 預設值 | 說明 |
 |---|---|---|
-| `--category` | (all) | Only list versions in this category. |
-| `--output` | `text` | `text` or `json`. |
+| `--category` | （全部） | 只列出此分類的譯本。 |
+| `--output` | `text` | `text` 或 `json`。 |
 
-### `mcp` — MCP server (stdio / Streamable HTTP / SSE)
+### `mcp` — MCP 伺服器（stdio / Streamable HTTP / SSE）
 
-Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all twelve commands (`verse`, `books`, `commentary`, `commentary-search`, `words`, `search`, `dict`, `versions`, `topic`, `apocrypha`, `apostolic-fathers`, `places`) as MCP tools.
+啟動 [MCP（Model Context Protocol）](https://modelcontextprotocol.io/) 伺服器，將全部十二個指令（`verse`、`books`、`commentary`、`commentary-search`、`words`、`search`、`dict`、`versions`、`topic`、`apocrypha`、`apostolic-fathers`、`places`）公開為 MCP 工具。
 
-| Transport | Flag | Protocol | Description |
+| 傳輸方式 | 旗標 | 協定 | 說明 |
 |---|---|---|---|
-| **stdio** | `--protocol stdio` | `2024-11-05` | Default. JSON-RPC on stdin/stdout |
-| **http** | `--protocol http` | `2025-03-26` | **Streamable HTTP** (stateless, current mainstream). POST `/mcp` |
-| **sse** | `--protocol sse` | `2024-11-05` | Legacy HTTP+SSE. GET `/sse` + POST `/message` |
+| **stdio** | `--protocol stdio` | `2024-11-05` | 預設。在 stdin/stdout 上使用 JSON-RPC |
+| **http** | `--protocol http` | `2025-03-26` | **Streamable HTTP**（無狀態，目前主流）。POST `/mcp` |
+| **sse** | `--protocol sse` | `2024-11-05` | 舊版 HTTP+SSE。GET `/sse` + POST `/message` |
 
 ```powershell
-# stdio (default)
+# stdio（預設）
 .\fhl-bible-go.exe mcp
 
-# Streamable HTTP (stateless, recommended for network deployment)
+# Streamable HTTP（無狀態，建議用於網路部署）
 .\fhl-bible-go.exe mcp --protocol http --host 0.0.0.0 --port 10000
 
-# Legacy HTTP+SSE
+# 舊版 HTTP+SSE
 .\fhl-bible-go.exe mcp --protocol sse --port 10000 --verbose
 ```
 
-| Flag | Default | Env var | Description |
+| 旗標 | 預設值 | 環境變數 | 說明 |
 |---|---|---|---|
-| `--protocol` | `stdio` | `FHL_MCP_PROTOCOL` | Transport: `stdio`, `http`, or `sse` |
-| `--host` | `0.0.0.0` | `FHL_MCP_HOST` | Listen host (http/sse only) |
-| `--port` | `10000` | `FHL_MCP_PORT` | Listen port (http/sse only) |
-| `--timeout` | `15s` | `FHL_MCP_TIMEOUT` | Per-request tool call timeout |
-| `--verbose` | `false` | `FHL_MCP_VERBOSE` | Debug logs (Info level always active) |
+| `--protocol` | `stdio` | `FHL_MCP_PROTOCOL` | 傳輸方式：`stdio`、`http` 或 `sse` |
+| `--host` | `0.0.0.0` | `FHL_MCP_HOST` | 監聽主機（僅 http/sse） |
+| `--port` | `10000` | `FHL_MCP_PORT` | 監聽連接埠（僅 http/sse） |
+| `--timeout` | `15s` | `FHL_MCP_TIMEOUT` | 每個請求的工具呼叫逾時 |
+| `--verbose` | `false` | `FHL_MCP_VERBOSE` | 除錯日誌（Info 等級永遠啟用） |
 
-#### Streamable HTTP (`--protocol http`)
+#### Streamable HTTP（`--protocol http`）
 
-Single stateless endpoint — no session management, no persistent connection required:
+單一無狀態端點——不需管理工作階段，也不需維持持續連線：
 
 ```bash
-# Start server
+# 啟動伺服器
 fhl-bible-go mcp --protocol http --port 10000
 
-# Call tools directly
+# 直接呼叫工具
 curl -X POST http://localhost:10000/mcp \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"books","arguments":{}}}'
 ```
 
-#### Claude Desktop integration (stdio)
+#### Claude Desktop 整合（stdio）
 
 ```json
 {
@@ -528,7 +530,7 @@ curl -X POST http://localhost:10000/mcp \
 }
 ```
 
-On Windows, use the full path:
+在 Windows 上，請使用完整路徑：
 
 ```json
 {
@@ -541,131 +543,132 @@ On Windows, use the full path:
 }
 ```
 
-#### Available MCP tools
+#### 可用的 MCP 工具
 
-| Tool | Description |
+| 工具 | 說明 |
 |---|---|
-| `verse` | Fetch Bible verses. Args: `book`+`chapter` (+`verse`?, `version`?, `simplified`?, `strong`?) or `ref`? (reference string like `約 3:16`; mutually exclusive with book/chapter/verse/strong/simplified) |
-| `books` | List all 66 books. No required args. |
-| `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `sources`? (int array, e.g. `[4]` = 串珠), `list_sources`? (bool, list valid sources as JSON), `simplified`? (bool) |
-| `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
-| `search` | Search verses by keyword or Strong's number; returns JSON. Args: `query` (string, required), `orig`? (`keyword`/`greek`/`hebrew`), `version`? (string, default `unv`), `range`? (`all`/`nt`/`ot`), `from_book`?/`to_book`? (int), `limit`? (int, default 100), `offset`? (int), `count_only`?/`index_only`?/`simplified`? (bool) |
-| `dict` | Fetch dictionary entry by Strong's number, or reverse-lookup by keyword (JSON). Args: `sn`? (string `G26`/`H26` preferred, or int), `keyword`? (string, mutually exclusive with `sn`, no `simplified`), `limit`? (int, per section, default 50), `testament`? (`nt`/`ot`), `top`? (int, frequency word list, default 200, max 1000, mutually exclusive with `sn`/`keyword`), `simplified`? (bool, sn mode only) |
-| `commentary_search` | Search commentary text by keyword (JSON `{total, offset, limit, record}`, locations only). Args: `query` (string, required), `sources`? (int array, default `[3]` = 信望愛站註釋）, `limit`? (int, default 50, max 500, 0 = all), `offset`? (int), `simplified`? (bool) |
-| `topic` | Look up Torrey/Nave topical entries (JSON `{total, offset, limit, record}`). Args: exactly one of `query`? (string), `id`? (int), `list`? (bool); `book`? (`torrey-en`/`naves-en`/`torrey-zh` default/`naves-zh`/`all`), `limit`? (int, default 10 or all with list, 0 = all), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool) |
-| `apocrypha` | Read/search apocrypha （次經） verses (JSON). Args: exactly one of `list_books`? (bool), `book`? (string: 簡稱/全名/engs, e.g. `馬一`/`瑪喀比傳上卷`/`1Mc`; the tool description lists all 15) with `chapter` (int) and `verse`? (`1`/`1-5`), or `query`? (string); `from_book`?/`to_book`? (string, search range), `limit`? (int, default 50), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool, search only), `version`? (`c1933` default/`chdc`, HTML stripped) |
-| `apostolic_fathers` | Read/search Apostolic Fathers （使徒教父著作） (JSON). Args: exactly one of `list_books`? (bool), `book`? (string: 全名/engs, e.g. `革利免一書`/`1 Clem.`; the tool description lists all 17) with `chapter` (int) and `verse`? (`1`/`1-5`), or `query`? (string); `from_book`?/`to_book`? (string, search range), `limit`? (int, default 50), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool) |
-| `places` | List places/objects in a verse via sobj.php (JSON, full `objpath`). Args: `book` (int ID 1–66 or string 簡稱/English/engs, e.g. `8`/`得`/`Ruth`, required), `chapter` (int, required), `verse`? (`2`/`1-3`/`1,2`; omit for whole chapter), `sites_only`? (bool, hide objects) |
-| `versions` | List 94 translation version codes with names/categories as JSON. Args: `category`? (string) |
+| `verse` | 取得聖經經文。參數：`book`+`chapter`（+`verse`?、`version`?、`simplified`?、`strong`?）或 `ref`?（參照字串，例如 `約 3:16`；與 book/chapter/verse/strong/simplified 互斥） |
+| `books` | 列出全部 66 卷書。無必要參數。 |
+| `commentary` | 取得經文註釋。參數：`book`（int）、`chapter`（int）、`verse`?（int，預設 0）、`sources`?（int 陣列，例如 `[4]` = 串珠）、`list_sources`?（bool，以 JSON 列出有效來源）、`simplified`?（bool） |
+| `words` | 取得原文逐字分析。參數：`book`（int）、`chapter`（int）、`verse`（int，必要）、`simplified`?（bool） |
+| `search` | 以關鍵字或 Strong's number（原文編號）搜尋經文；回傳 JSON。參數：`query`（string，必要）、`orig`?（`keyword`/`greek`/`hebrew`）、`version`?（string，預設 `unv`）、`range`?（`all`/`nt`/`ot`）、`from_book`?/`to_book`?（int）、`limit`?（int，預設 100）、`offset`?（int）、`count_only`?/`index_only`?/`simplified`?（bool） |
+| `dict` | 以 Strong's number（原文編號）取得字典詞條，或以關鍵字反查（JSON）。參數：`sn`?（string，建議 `G26`/`H26`，或 int）、`keyword`?（string，與 `sn` 互斥，無 `simplified`）、`limit`?（int，每個段落，預設 50）、`testament`?（`nt`/`ot`）、`top`?（int，詞頻清單，預設 200，上限 1000，與 `sn`/`keyword` 互斥）、`simplified`?（bool，僅 sn 模式） |
+| `commentary_search` | 以關鍵字搜尋註釋文字（JSON `{total, offset, limit, record}`，僅位置）。參數：`query`（string，必要）、`sources`?（int 陣列，預設 `[3]` = 信望愛站註釋）、`limit`?（int，預設 50，上限 500，0 = 全部）、`offset`?（int）、`simplified`?（bool） |
+| `topic` | 查詢 Torrey/Nave 主題詞條（JSON `{total, offset, limit, record}`）。參數：`query`?（string）、`id`?（int）、`list`?（bool）三者恰一；`book`?（`torrey-en`/`naves-en`/`torrey-zh` 預設/`naves-zh`/`all`）、`limit`?（int，預設 10，或使用 list 時為全部，0 = 全部）、`offset`?（int）、`index_only`?/`count_only`?/`simplified`?（bool） |
+| `apocrypha` | 讀取/搜尋次經經文（JSON）。參數：`list_books`?（bool）、`book`?（string：簡稱/全名/engs，例如 `馬一`/`瑪喀比傳上卷`/`1Mc`；工具說明列出全部 15 卷）搭配 `chapter`（int）與 `verse`?（`1`/`1-5`）、或 `query`?（string）三者恰一；`from_book`?/`to_book`?（string，搜尋範圍）、`limit`?（int，預設 50）、`offset`?（int）、`index_only`?/`count_only`?/`simplified`?（bool，僅搜尋）、`version`?（`c1933` 預設/`chdc`，移除 HTML） |
+| `apostolic_fathers` | 讀取/搜尋使徒教父著作（JSON）。參數：`list_books`?（bool）、`book`?（string：全名/engs，例如 `革利免一書`/`1 Clem.`；工具說明列出全部 17 部）搭配 `chapter`（int）與 `verse`?（`1`/`1-5`）、或 `query`?（string）三者恰一；`from_book`?/`to_book`?（string，搜尋範圍）、`limit`?（int，預設 50）、`offset`?（int）、`index_only`?/`count_only`?/`simplified`?（bool） |
+| `places` | 透過 sobj.php 列出經文中的地點/物件（JSON，完整 `objpath`）。參數：`book`（int ID 1–66 或 string 簡稱/英文/engs，例如 `8`/`得`/`Ruth`，必要）、`chapter`（int，必要）、`verse`?（`2`/`1-3`/`1,2`；省略表示整章）、`sites_only`?（bool，隱藏物件） |
+| `versions` | 以 JSON 列出 94 個譯本代碼及其名稱/分類。參數：`category`?（string） |
 
-### `--version` — show program version
+### `--version` — 顯示程式版本
 
 ```powershell
 .\fhl-bible-go.exe --version
 # fhl-bible-go v0.2.0 (go1.27.0, windows/amd64)
 ```
 
-Release builds show the release tag. Intermediate builds never pretend to be a release: PR artifacts and local builds show `dev (commit <short>, <date>)` (with `, dirty` for uncommitted changes), or `dev (unknown)` when no VCS info is embedded. Note this is the **program** version flag; Bible translation codes are selected with each command's `--version` option where applicable.
+正式發布版本顯示 release tag。中間版本絕不冒充正式發布：PR artifact 與本機建置顯示 `dev (commit <short>, <date>)`（有未提交變更時加上 `, dirty`），或在未內嵌 VCS 資訊時顯示 `dev (unknown)`。請注意，這是**程式**版本旗標；聖經譯本代碼是在適用的指令中以 `--version` 選項選取。
 
 ## Docker
 
-Pre-built images are published to the [GitHub Container Registry](https://ghcr.io/cwchiu/fhl-bible-go) via GitHub Actions.
+預建映像檔透過 GitHub Actions 發布至 [GitHub Container Registry](https://ghcr.io/cwchiu/fhl-bible-go)。
 
-### Image tags
+### 映像檔標籤
 
-| Event | Tags produced |
+| 事件 | 產生的標籤 |
 |---|---|
-| Push to `main` branch | `ghcr.io/cwchiu/fhl-bible-go:main` |
-| Push tag `v1.2.3` | `ghcr.io/cwchiu/fhl-bible-go:1.2.3`, `:1.2`, `:latest` |
+| 推送至 `main` 分支 | `ghcr.io/cwchiu/fhl-bible-go:main` |
+| 推送標籤 `v1.2.3` | `ghcr.io/cwchiu/fhl-bible-go:1.2.3`、`:1.2`、`:latest` |
 
-`main` is the **development** build; version tags are **release** builds.
+`main` 是**開發**版本；版本標籤是**正式發布**版本。
 
-### Pull and run
+### 拉取與執行
 
 ```bash
-# Latest release
+# 最新正式發布版本
 docker pull ghcr.io/cwchiu/fhl-bible-go:latest
 
-# Development build
+# 開發版本
 docker pull ghcr.io/cwchiu/fhl-bible-go:main
 
-# Fetch Genesis 1:1
+# 取得創世記 1:1
 docker run --rm ghcr.io/cwchiu/fhl-bible-go:latest verse --book 1 --chapter 1 --verse 1
 
-# Run as MCP Streamable HTTP server on port 10000
+# 在連接埠 10000 以 MCP Streamable HTTP 伺服器執行
 docker run --rm -p 10000:10000 ghcr.io/cwchiu/fhl-bible-go:latest \
   mcp --protocol http --host 0.0.0.0 --port 10000
 ```
 
-### CI workflow (`.github/workflows/docker-publish.yml`)
+### CI workflow（`.github/workflows/docker-publish.yml`）
 
-| Step | Detail |
+| 步驟 | 細節 |
 |---|---|
-| **Trigger** | Push to `main` or any `v*` tag |
-| **Test** | `go vet ./...` + `go test ./...` on `golang:1.27` |
-| **Build** | Multi-stage Docker build (Go 1.27 builder → `distroless/static-debian12`) |
-| **Platforms** | `linux/amd64` + `linux/arm64` |
-| **Auth** | `GITHUB_TOKEN` — no extra secrets needed |
-| **Cache** | GitHub Actions cache (`type=gha`) for faster rebuilds |
+| **觸發** | 推送至 `main` 或任何 `v*` 標籤 |
+| **測試** | 在 `golang:1.27` 上執行 `go vet ./...` + `go test ./...` |
+| **建置** | 多階段 Docker 建置（Go 1.27 builder → `distroless/static-debian12`） |
+| **平台** | `linux/amd64` + `linux/arm64` |
+| **驗證** | `GITHUB_TOKEN`——不需要額外 secret |
+| **快取** | GitHub Actions 快取（`type=gha`），加快重新建置 |
 
-A push is blocked if any test fails — the `build-push` job depends on `test`.
+任一測試失敗都會阻擋推送——`build-push` job 依賴 `test`。
 
-## Releases
+## 正式發布
 
-Pushing a tag matching `v*` runs `.github/workflows/release.yml`. The workflow
-tests the project and creates a GitHub Release containing the precompiled
-archives, `checksums.txt`, and its detached signature `checksums.txt.sig`.
-The existing Docker workflow also publishes versioned container images for the
-same tag.
+推送符合 `v*` 的標籤會執行 `.github/workflows/release.yml`。該 workflow
+會測試專案，並建立包含預先編譯封存檔、`checksums.txt` 及其分離簽章
+`checksums.txt.sig` 的 GitHub Release。既有的 Docker workflow 也會為
+同一個標籤發布帶版本的容器映像檔。
 
-Configure these repository secrets before creating a release:
+建立正式發布前，請先設定以下 repository secret：
 
-| Secret | Value |
+| Secret | 值 |
 |---|---|
-| `GPG_PRIVATE_KEY` | ASCII-armored private signing key |
-| `GPG_PASSPHRASE` | Passphrase for the private key |
+| `GPG_PRIVATE_KEY` | ASCII-armored 私鑰簽章金鑰 |
+| `GPG_PASSPHRASE` | 私鑰的密碼短語 |
 
-Create and push a release tag:
+建立並推送正式發布標籤：
 
 ```bash
 git tag v1.2.3
 git push origin v1.2.3
 ```
 
-Import the trusted public key through a separate trusted channel, then verify
-the checksum manifest before checking an archive:
+透過獨立的可信管道匯入可信公鑰，然後在檢查封存檔前先驗證
+checksum manifest：
 
 ```bash
 gpg --verify checksums.txt.sig checksums.txt
 
-# Linux: verifies any listed archives present in the current directory
+# Linux：驗證目前目錄中列出的任一封存檔
 sha256sum --ignore-missing --check checksums.txt
 
-# macOS: replace the filename with the downloaded archive
+# macOS：將檔名替換為下載的封存檔
 grep "fhl-bible-go_1.2.3_darwin_arm64.tar.gz" checksums.txt | shasum -a 256 --check
 ```
 
-On Windows PowerShell, compare the downloaded archive hash with its line in
-`checksums.txt`:
+在 Windows PowerShell 上，將下載封存檔的雜湊值與 `checksums.txt` 中
+對應的那一行比對：
 
 ```powershell
 (Get-FileHash .\fhl-bible-go_1.2.3_windows_amd64.zip -Algorithm SHA256).Hash.ToLower()
 Select-String "fhl-bible-go_1.2.3_windows_amd64.zip" .\checksums.txt
 ```
 
-## Exit codes
+## 結束代碼
 
-| Code | Meaning |
+| 代碼 | 意義 |
 |---|---|
-| 0 | Success |
-| 1 | Network, HTTP, API, decoding, or rendering failure |
-| 2 | Invalid flags or usage error |
+| 0 | 成功 |
+| 1 | 網路、HTTP、API、解碼或呈現失敗 |
+| 2 | 旗標無效或用法錯誤 |
 
-## Data use
+## 資料使用
 
-Some FHL Bible translations are licensed for use on the FHL site only. Review the [FHL copyright notice](https://www.fhl.net/main/fhl/fhl8.html) before using returned text. This CLI does not cache, bulk-download, or redistribute Bible content.
+部分 FHL 聖經譯本僅授權在 FHL 網站上使用。使用回傳文字前，請先查閱
+[FHL 著作權聲明](https://www.fhl.net/main/fhl/fhl8.html)。本 CLI 不會快取、
+大量下載或散布聖經內容。
 
-## Development
+## 開發
 
 ```powershell
 go fmt ./...
