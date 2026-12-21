@@ -30,4 +30,7 @@ var (
 	ErrInvalidSESubResponse         = errors.New("invalid sesub response")
 	ErrInvalidDictTopQuery          = errors.New("invalid flash query")
 	ErrInvalidFlashResponse         = errors.New("invalid flash response")
+	ErrInvalidApostolicFathersQuery = errors.New("invalid apostolic-fathers query")
+	ErrInvalidQAFResponse           = errors.New("invalid qaf response")
+	ErrInvalidSEAFResponse          = errors.New("invalid seaf response")
 )

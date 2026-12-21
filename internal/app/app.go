@@ -33,6 +33,7 @@ type Dependencies struct {
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
 	TopicFetcher            fhl.TopicFetcher
 	ApocryphaFetcher        fhl.ApocryphaFetcher
+	ApostolicFathersFetcher fhl.ApostolicFathersFetcher
 	Logger                  *slog.Logger
 	Stdin                   io.Reader // nil falls back to os.Stdin (used by mcp command)
 }
@@ -70,6 +71,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return runTopic(ctx, args[1:], stdout, stderr, deps)
 	case "apocrypha":
 		return runApocrypha(ctx, args[1:], stdout, stderr, deps)
+	case "apostolic-fathers":
+		return runApostolicFathers(ctx, args[1:], stdout, stderr, deps)
 	case "mcp":
 		return runMCP(ctx, args[1:], stdout, stderr, deps)
 	default:
@@ -164,6 +167,7 @@ func printRootUsage(w io.Writer) {
 
 Commands:
   apocrypha    Read/search apocrypha （次經） verses via FHL qsub.php/sesub.php
+  apostolic-fathers  Read/search Apostolic Fathers （使徒教父） via FHL qaf.php/seaf.php
   books        List all 66 Bible book IDs and names
   commentary   Fetch commentary for a Bible verse from FHL sc.php
   commentary-search  Search commentary text by keyword via FHL ssc.php
@@ -1262,6 +1266,198 @@ func runApocrypha(ctx context.Context, args []string, stdout, stderr io.Writer, 
 	return 0
 }
 
+func runApostolicFathers(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
+	fs := flag.NewFlagSet("apostolic-fathers", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: fhl-bible-go apostolic-fathers [flags]")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Read or search Apostolic Fathers （使徒教父著作） via the FHL qaf.php/seaf.php APIs.")
+		fmt.Fprintln(stderr, "Pick exactly one mode: --list-books (the 17 works), --book with --chapter (read; --verse 1 or 1-5, omit for the whole chapter), or --query (keyword search).")
+		fmt.Fprintln(stderr, "Book names accept the full Chinese name or English abbreviation (e.g. 革利免一書 or \"1 Clem.\"); run --list-books for all 17. The translation is fixed （黃錫木主編《使徒教父著作》).")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Flags:")
+		fs.PrintDefaults()
+	}
+
+	listBooks := fs.Bool("list-books", false, "List the 17 Apostolic Fathers works and exit")
+	bookName := fs.String("book", "", "Work: full Chinese name or English abbreviation (e.g. 革利免一書, \"1 Clem.\")")
+	chapter := fs.Int("chapter", 0, "Chapter number (required with --book)")
+	verse := fs.String("verse", "", "Verse or range: 1 or 1-5 (omit for whole chapter)")
+	queryText := fs.String("query", "", "Keyword to search in Apostolic Fathers text")
+	fromBook := fs.String("from-book", "", "First work of the search range (must be used with --to-book; same names as --book)")
+	toBook := fs.String("to-book", "", "Last work of the search range (must be used with --from-book; same names as --book)")
+	limit := fs.Int("limit", 50, "Maximum search records to return (0 = no limit parameter, API returns all matches)")
+	offset := fs.Int("offset", 0, "Search records to skip")
+	indexOnly := fs.Bool("index-only", false, "Print only references, without text (search only)")
+	countOnly := fs.Bool("count-only", false, "Print only the total number of matches (search only)")
+	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
+	format := fs.String("output", output.FormatText, "Output format: text or json")
+	timeout := fs.Duration("timeout", 15*time.Second, "Request timeout (e.g. 10s, 1m)")
+	verbose := fs.Bool("verbose", false, "Write debug logs to stderr")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return usageExitCode
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "error: apostolic-fathers does not accept positional arguments")
+		fs.Usage()
+		return usageExitCode
+	}
+	if *format != output.FormatText && *format != output.FormatJSON {
+		fmt.Fprintf(stderr, "error: unsupported output format %q\n", *format)
+		return usageExitCode
+	}
+	if *timeout <= 0 {
+		fmt.Fprintln(stderr, "error: timeout must be positive")
+		return usageExitCode
+	}
+
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+
+	modes := 0
+	for _, on := range []bool{*listBooks, *bookName != "", *queryText != ""} {
+		if on {
+			modes++
+		}
+	}
+	if modes != 1 {
+		fmt.Fprintln(stderr, "error: pick exactly one mode: --list-books, --book (read), or --query (search)")
+		return usageExitCode
+	}
+	readFlags := []string{"book", "chapter", "verse"}
+	searchFlags := []string{"query", "from-book", "to-book", "limit", "offset", "index-only", "count-only"}
+	var stray []string
+	switch {
+	case *listBooks:
+		stray = append(append([]string{}, readFlags...), searchFlags...)
+		if *simplified {
+			stray = append(stray, "simplified")
+		}
+	case *bookName != "":
+		stray = searchFlags
+	default:
+		stray = readFlags
+	}
+	boolValues := map[string]bool{
+		"index-only": *indexOnly, "count-only": *countOnly, "simplified": *simplified,
+	}
+	for _, name := range stray {
+		if value, isBool := boolValues[name]; isBool && !value {
+			continue
+		}
+		if set[name] {
+			fmt.Fprintf(stderr, "error: --%s cannot be combined with this mode\n", name)
+			return usageExitCode
+		}
+	}
+
+	logger := deps.Logger
+	if logger == nil {
+		level := slog.LevelInfo
+		if *verbose {
+			level = slog.LevelDebug
+		}
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+
+	if *listBooks {
+		if err := output.RenderApostolicFathersBooks(stdout, *format, fhl.ApostolicFathersBooks); err != nil {
+			fmt.Fprintf(stderr, "error: render output: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+
+	fetcher := deps.ApostolicFathersFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewApostolicFathersClient(nil)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, *timeout)
+	defer cancel()
+
+	if *bookName != "" {
+		book, ok := fhl.ParseApostolicFathersBook(*bookName)
+		if !ok {
+			fmt.Fprintf(stderr, "error: unknown apostolic-fathers book %q (run \"fhl-bible-go apostolic-fathers --list-books\" to see valid names)\n", *bookName)
+			return usageExitCode
+		}
+		query := fhl.QAFQuery{
+			BookID:     book.ID,
+			Chapter:    *chapter,
+			Verse:      *verse,
+			Simplified: *simplified,
+		}
+		if err := query.Validate(); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return usageExitCode
+		}
+		logger.Debug("fetching FHL qaf apostolic fathers verses",
+			"book", book.Name, "chapter", query.Chapter, "verse", query.Verse)
+		response, err := fetcher.FetchApostolicFathers(reqCtx, query)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if err := output.RenderApostolicFathers(stdout, *format, response); err != nil {
+			fmt.Fprintf(stderr, "error: render output: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+
+	if (*fromBook == "") != (*toBook == "") {
+		fmt.Fprintln(stderr, "error: --from-book and --to-book must be used together")
+		return usageExitCode
+	}
+	effectiveLimit := *limit
+	if *countOnly && !set["limit"] {
+		effectiveLimit = 0
+	}
+	query := fhl.SEAFQuery{
+		Query:      *queryText,
+		Limit:      effectiveLimit,
+		Offset:     *offset,
+		CountOnly:  *countOnly,
+		IndexOnly:  *indexOnly,
+		Simplified: *simplified,
+	}
+	if *fromBook != "" {
+		from, ok := fhl.ParseApostolicFathersBook(*fromBook)
+		if !ok {
+			fmt.Fprintf(stderr, "error: unknown apostolic-fathers book %q for --from-book (run \"fhl-bible-go apostolic-fathers --list-books\" to see valid names)\n", *fromBook)
+			return usageExitCode
+		}
+		to, ok := fhl.ParseApostolicFathersBook(*toBook)
+		if !ok {
+			fmt.Fprintf(stderr, "error: unknown apostolic-fathers book %q for --to-book (run \"fhl-bible-go apostolic-fathers --list-books\" to see valid names)\n", *toBook)
+			return usageExitCode
+		}
+		query.RangeFrom = from.ID
+		query.RangeTo = to.ID
+	}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	logger.Debug("searching FHL seaf apostolic fathers verses",
+		"query", query.Query, "range_from", query.RangeFrom, "range_to", query.RangeTo)
+	response, err := fetcher.FetchApostolicFathersSearch(reqCtx, query)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if err := output.RenderApostolicFathersSearch(stdout, *format, query, response); err != nil {
+		fmt.Fprintf(stderr, "error: render output: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
 func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -1321,6 +1517,7 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		CommentarySearchFetcher: deps.CommentarySearchFetcher,
 		TopicFetcher:            deps.TopicFetcher,
 		ApocryphaFetcher:        deps.ApocryphaFetcher,
+		ApostolicFathersFetcher: deps.ApostolicFathersFetcher,
 		Timeout:                 *timeout,
 	}
 	server := mcp.NewServer(mcpDeps, logger)
