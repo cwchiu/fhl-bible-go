@@ -21,3 +21,6 @@ go test ./...
 When practical also run:
 
 go test -race ./...
+
+## Documentation
+- README.md (zh-TW) and README-en.md must be kept in sync.
