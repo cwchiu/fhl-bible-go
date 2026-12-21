@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -22,8 +23,10 @@ type Dependencies struct {
 	DictTopFetcher          fhl.DictTopFetcher
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
 	TopicFetcher            fhl.TopicFetcher
+	ReferenceFetcher        fhl.ReferenceFetcher
 	ApocryphaFetcher        fhl.ApocryphaFetcher
 	ApostolicFathersFetcher fhl.ApostolicFathersFetcher
+	PlacesFetcher           fhl.PlacesFetcher
 	Timeout                 time.Duration
 }
 
@@ -52,7 +55,7 @@ func (ts *toolSet) list() []tool {
 	return []tool{
 		{
 			Name:        "verse",
-			Description: "Fetch Bible verses from FHL qb.php API. Returns verse text with book, chapter, and verse info.",
+			Description: "Fetch Bible verses from FHL. Either give book+chapter (qb.php) or a reference string ref like \"約 3:16\" / \"John 3:16-18\" (qsb.php); ref cannot combine with book/chapter/verse/strong/simplified (simplified Chinese not supported for ref). Chinese full names and English abbreviations are not supported in ref. Returns verse text.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -61,9 +64,9 @@ func (ts *toolSet) list() []tool {
 					"verse":      map[string]any{"type": "string", "description": "Verse expression: '1', '1-5', '1,5,6' (omit for whole chapter)"},
 					"version":    versionSchema(),
 					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese (default false = traditional)"},
-					"strong":     map[string]any{"type": "boolean", "description": "Include Strong's numbers"},
+					"strong":     map[string]any{"type": "boolean", "description": "Include Strong's numbers (not with ref)"},
+					"ref":        map[string]any{"type": "string", "description": "Reference string, e.g. '約 3:16' or 'John 3:16-18'; mutually exclusive with book/chapter/verse"},
 				},
-				"required": []string{"book", "chapter"},
 			},
 		},
 		{
@@ -216,6 +219,20 @@ func (ts *toolSet) list() []tool {
 			},
 		},
 		{
+			Name:        "places",
+			Description: "List places and objects mentioned in a verse via FHL sobj.php. Returns JSON with the full objpath coordinates (single lat,lon point, polyline for rivers/routes, empty for objects). Set sites_only=true to hide objects (is_site=0) and list only places. Omit verse for the whole chapter.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"book":       map[string]any{"type": []string{"string", "integer"}, "description": "Bible book: ID 1-66, Chinese abbreviation, English name, or FHL abbreviation (e.g. 8, 得, or Ruth; required)"},
+					"chapter":    map[string]any{"type": "integer", "description": "Chapter number (required)"},
+					"verse":      map[string]any{"type": "string", "description": "Verse expression: '2', '1-3', or '1,2' (omit for whole chapter)"},
+					"sites_only": map[string]any{"type": "boolean", "description": "Only list places (is_site=1), hiding objects (default false)"},
+				},
+				"required": []string{"book", "chapter"},
+			},
+		},
+		{
 			Name:        "versions",
 			Description: "List Bible translation version codes with names and categories (中文譯本, 珍本, 英文, 原文, 台語, 客語, 原住民族語, 外語). Returns JSON. Use the codes as the version argument of verse/search.",
 			InputSchema: map[string]any{
@@ -258,6 +275,8 @@ func (ts *toolSet) call(ctx context.Context, name string, args json.RawMessage) 
 		return ts.callApocrypha(reqCtx, args)
 	case "apostolic_fathers":
 		return ts.callApostolicFathers(reqCtx, args)
+	case "places":
+		return ts.callPlaces(reqCtx, args)
 	case "versions":
 		return ts.callVersions(args)
 	default:
@@ -271,6 +290,7 @@ type verseArgs struct {
 	Book       int    `json:"book"`
 	Chapter    int    `json:"chapter"`
 	Verse      string `json:"verse"`
+	Ref        string `json:"ref"`
 	Version    string `json:"version"`
 	Simplified bool   `json:"simplified"`
 	Strong     bool   `json:"strong"`
@@ -283,6 +303,18 @@ func (ts *toolSet) callVerse(ctx context.Context, raw json.RawMessage) ([]textCo
 	}
 	if a.Version == "" {
 		a.Version = "nstrunv"
+	}
+	if a.Ref != "" {
+		if a.Book != 0 || a.Chapter != 0 || a.Verse != "" {
+			return errorContent("ref cannot be combined with book, chapter, or verse"), true
+		}
+		if a.Strong {
+			return errorContent("ref does not support strong"), true
+		}
+		if a.Simplified {
+			return errorContent("ref does not support simplified (simplified Chinese not supported)"), true
+		}
+		return ts.callVerseRef(ctx, a)
 	}
 	query := fhl.QBQuery{
 		Book:       a.Book,
@@ -306,6 +338,29 @@ func (ts *toolSet) callVerse(ctx context.Context, raw json.RawMessage) ([]textCo
 	}
 	var buf bytes.Buffer
 	if err := output.Render(&buf, output.FormatText, resp); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+func (ts *toolSet) callVerseRef(ctx context.Context, a verseArgs) ([]textContent, bool) {
+	query := fhl.QSBQuery{Ref: a.Ref, Version: a.Version}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error()), true
+	}
+	fetcher := ts.deps.ReferenceFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewReferenceClient(nil)
+	}
+	resp, err := fetcher.FetchReference(ctx, query)
+	if err != nil {
+		if errors.Is(err, fhl.ErrInvalidQSBResponse) {
+			return errorContent("could not parse reference. " + output.RefNotFoundHint), true
+		}
+		return errorContent(err.Error()), true
+	}
+	var buf bytes.Buffer
+	if err := output.RenderRef(&buf, output.FormatText, resp); err != nil {
 		return errorContent("render: " + err.Error()), true
 	}
 	return []textContent{{Type: "text", Text: buf.String()}}, false
@@ -1051,6 +1106,65 @@ func (ts *toolSet) callApostolicFathers(ctx context.Context, raw json.RawMessage
 	}
 	var buf bytes.Buffer
 	if err := output.RenderApostolicFathersSearch(&buf, output.FormatJSON, query, resp); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- places ---
+
+// bookRef accepts a canonical book as JSON string ("8", "得", "Ruth") or
+// bare JSON number (8).
+type bookRef string
+
+func (r *bookRef) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		*r = bookRef(s)
+		return nil
+	}
+	var n int
+	if err := json.Unmarshal(data, &n); err != nil {
+		return fmt.Errorf("book must be a book ID 1-66 or a book name like \"得\"/\"Ruth\"")
+	}
+	*r = bookRef(fmt.Sprintf("%d", n))
+	return nil
+}
+
+type placesArgs struct {
+	Book      bookRef `json:"book"`
+	Chapter   int     `json:"chapter"`
+	Verse     string  `json:"verse"`
+	SitesOnly bool    `json:"sites_only"`
+}
+
+func (ts *toolSet) callPlaces(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
+	var a placesArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	book, ok := fhl.ParseBook(string(a.Book))
+	if !ok {
+		return errorContent(fmt.Sprintf("unknown book %q (use an ID 1-66, Chinese abbreviation, English name, or FHL abbreviation)", string(a.Book))), true
+	}
+	query := fhl.SObjQuery{
+		Book:    book.ID,
+		Chapter: a.Chapter,
+		Verse:   a.Verse,
+	}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error()), true
+	}
+	fetcher := ts.deps.PlacesFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewPlacesClient(nil)
+	}
+	resp, err := fetcher.FetchPlaces(ctx, query)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	var buf bytes.Buffer
+	if err := output.RenderPlaces(&buf, output.FormatJSON, resp, a.SitesOnly); err != nil {
 		return errorContent("render: " + err.Error()), true
 	}
 	return []textContent{{Type: "text", Text: buf.String()}}, false

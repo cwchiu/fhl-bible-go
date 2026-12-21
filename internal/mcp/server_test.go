@@ -114,15 +114,15 @@ func TestServe_ToolsList(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected tools array")
 	}
-	if len(tools) != 11 {
-		t.Errorf("want 11 tools, got %d", len(tools))
+	if len(tools) != 12 {
+		t.Errorf("want 12 tools, got %d", len(tools))
 	}
 	names := make([]string, len(tools))
 	for i, tt := range tools {
 		m := tt.(map[string]any)
 		names[i] = m["name"].(string)
 	}
-	want := []string{"verse", "books", "commentary", "words", "search", "dict", "versions", "commentary_search", "topic", "apocrypha", "apostolic_fathers"}
+	want := []string{"verse", "books", "commentary", "words", "search", "dict", "versions", "commentary_search", "topic", "apocrypha", "apostolic_fathers", "places"}
 	for _, w := range want {
 		found := false
 		for _, n := range names {
@@ -278,8 +278,8 @@ func TestStreamable_ToolsList(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 11 {
-		t.Errorf("want 11 tools, got %d", len(tools))
+	if len(tools) != 12 {
+		t.Errorf("want 12 tools, got %d", len(tools))
 	}
 }
 
@@ -399,8 +399,8 @@ func TestServeHTTP_ToolsList(t *testing.T) {
 	json.Unmarshal([]byte(msg), &result)
 	res, _ := result["result"].(map[string]any)
 	tools, _ := res["tools"].([]any)
-	if len(tools) != 11 {
-		t.Errorf("want 11 tools, got %d", len(tools))
+	if len(tools) != 12 {
+		t.Errorf("want 12 tools, got %d", len(tools))
 	}
 }
 
@@ -881,6 +881,56 @@ func TestServe_ToolsCall_TopicListAndInvalidArgs(t *testing.T) {
 	}
 }
 
+type fakeReferenceFetcher struct {
+	last fhl.QSBQuery
+	err  error
+}
+
+func (f *fakeReferenceFetcher) FetchReference(_ context.Context, q fhl.QSBQuery) (fhl.QSBResponse, error) {
+	f.last = q
+	if f.err != nil {
+		return fhl.QSBResponse{}, f.err
+	}
+	return fhl.QSBResponse{
+		Status: "success", RecordCount: 1,
+		Records: []fhl.Verse{{English: "John", Chinese: "約", Chapter: 3, Verse: 16, BibleText: "神愛世人"}},
+	}, nil
+}
+
+func TestServe_ToolsCall_VerseRef(t *testing.T) {
+	fake := &fakeReferenceFetcher{}
+	server := newTestServer(mcp.Dependencies{ReferenceFetcher: fake, Timeout: 5 * time.Second})
+	msg := `{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"verse","arguments":{"ref":"約 3:16"}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected result %v", responses[0])
+	}
+	if fake.last.Ref != "約 3:16" {
+		t.Errorf("unexpected ref query: %+v", fake.last)
+	}
+	content := result["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "約 3:16 神愛世人") {
+		t.Errorf("want ref verse text, got: %q", text)
+	}
+
+	for _, args := range []string{
+		`{"ref":"約 3:16","book":43}`,
+		`{"ref":"約 3:16","chapter":3}`,
+		`{"ref":"約 3:16","verse":"16"}`,
+		`{"ref":"約 3:16","strong":true}`,
+		`{"ref":"約 3:16","simplified":true}`,
+	} {
+		msg := `{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"verse","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] != true {
+			t.Errorf("args %s: want isError result, got %v", args, responses[0])
+		}
+	}
+}
+
 type fakeDictKeywordFetcher struct{}
 
 func (f *fakeDictKeywordFetcher) FetchDictKeyword(_ context.Context, q fhl.DictKeywordQuery) (fhl.DictKeywordResponse, error) {
@@ -1122,6 +1172,67 @@ func TestServe_ToolsCall_ApostolicFathers(t *testing.T) {
 		result, ok := responses[0]["result"].(map[string]any)
 		if !ok || result["isError"] != true {
 			t.Errorf("args %s: want isError, got %v", args, responses[0])
+		}
+	}
+}
+
+type fakePlacesFetcher struct {
+	last fhl.SObjQuery
+	err  error
+}
+
+func (f *fakePlacesFetcher) FetchPlaces(_ context.Context, q fhl.SObjQuery) (fhl.SObjResponse, error) {
+	f.last = q
+	if f.err != nil {
+		return fhl.SObjResponse{}, f.err
+	}
+	return fhl.SObjResponse{
+		RecordCount: 2,
+		Records: []fhl.PlaceRec{
+			{ID: 101, EName: "Bethlehem", CName: "伯利恆", ObjPath: "31.705,35.202", IsSite: 1, HasCollect: 1},
+			{ID: 103, EName: "bread", CName: "餅", IsSite: 0},
+		},
+	}, nil
+}
+
+func TestServe_ToolsCall_Places(t *testing.T) {
+	fake := &fakePlacesFetcher{}
+	server := newTestServer(mcp.Dependencies{PlacesFetcher: fake, Timeout: 5 * time.Second})
+	// Book as bare number, verse range, sites_only filtering.
+	msg := `{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"places","arguments":{"book":8,"chapter":1,"verse":"1-3","sites_only":true}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected result %v", responses[0])
+	}
+	if fake.last.Book != 8 || fake.last.Chapter != 1 || fake.last.Verse != "1-3" {
+		t.Errorf("unexpected query: %+v", fake.last)
+	}
+	content := result["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, `"record_count": 1`) || !strings.Contains(text, "伯利恆") ||
+		!strings.Contains(text, `"objpath": "31.705,35.202"`) || strings.Contains(text, "餅") {
+		t.Errorf("want sites-only JSON with objpath, got: %q", text)
+	}
+
+	// Book as name string.
+	msg = `{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"places","arguments":{"book":"Ruth","chapter":1,"verse":"2"}}}`
+	responses = runMessages(t, server, msg)
+	result, ok = responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected name-book result %v", responses[0])
+	}
+	if fake.last.Book != 8 || fake.last.Verse != "2" {
+		t.Errorf("name book must resolve to Ruth: %+v", fake.last)
+	}
+
+	for _, args := range []string{`{}`, `{"book":67,"chapter":1}`, `{"book":"路得記","chapter":1}`,
+		`{"book":8}`, `{"book":8,"chapter":1,"verse":"3-1"}`} {
+		msg := `{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"places","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] != true {
+			t.Errorf("args %s: want isError result, got %v", args, responses[0])
 		}
 	}
 }

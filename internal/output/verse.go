@@ -52,3 +52,30 @@ func renderJSON(writer io.Writer, response fhl.QBResponse) error {
 	enc.SetEscapeHTML(false)
 	return enc.Encode(response)
 }
+
+// RefNotFoundHint explains qsb.php reference formats that work.
+const RefNotFoundHint = "No verses found for this reference. Use a Chinese book abbreviation (e.g. 約 3:16) or full English book name (e.g. John 3:16); Chinese full names (約翰福音) and English abbreviations (Jn) are not supported."
+
+// RenderRef writes a validated qsb.php response in the requested format.
+func RenderRef(writer io.Writer, format string, response fhl.QSBResponse) error {
+	switch format {
+	case FormatText:
+		if len(response.Records) == 0 {
+			_, err := fmt.Fprintln(writer, RefNotFoundHint)
+			return err
+		}
+		for _, verse := range response.Records {
+			if _, err := fmt.Fprintf(writer, "%s %d:%d %s\n", verse.Chinese, verse.Chapter, verse.Verse, verse.BibleText); err != nil {
+				return err
+			}
+		}
+		return nil
+	case FormatJSON:
+		enc := json.NewEncoder(writer)
+		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false)
+		return enc.Encode(response)
+	default:
+		return fmt.Errorf("unsupported output format %q", format)
+	}
+}
