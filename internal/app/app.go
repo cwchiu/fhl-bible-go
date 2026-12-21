@@ -29,10 +29,12 @@ type Dependencies struct {
 	SearchFetcher           fhl.SearchFetcher
 	DictFetcher             fhl.DictFetcher
 	DictKeywordFetcher      fhl.DictKeywordFetcher
+	DictTopFetcher          fhl.DictTopFetcher
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
 	TopicFetcher            fhl.TopicFetcher
 	ApocryphaFetcher        fhl.ApocryphaFetcher
 	PlacesFetcher           fhl.PlacesFetcher
+	ApostolicFathersFetcher fhl.ApostolicFathersFetcher
 	Logger                  *slog.Logger
 	Stdin                   io.Reader // nil falls back to os.Stdin (used by mcp command)
 }
@@ -72,6 +74,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return runApocrypha(ctx, args[1:], stdout, stderr, deps)
 	case "places":
 		return runPlaces(ctx, args[1:], stdout, stderr, deps)
+	case "apostolic-fathers":
+		return runApostolicFathers(ctx, args[1:], stdout, stderr, deps)
 	case "mcp":
 		return runMCP(ctx, args[1:], stdout, stderr, deps)
 	default:
@@ -167,6 +171,7 @@ func printRootUsage(w io.Writer) {
 Commands:
   apocrypha    Read/search apocrypha （次經） verses via FHL qsub.php/sesub.php
   places       List places/objects for a verse via FHL sobj.php
+  apostolic-fathers  Read/search Apostolic Fathers （使徒教父） via FHL qaf.php/seaf.php
   books        List all 66 Bible book IDs and names
   commentary   Fetch commentary for a Bible verse from FHL sc.php
   commentary-search  Search commentary text by keyword via FHL ssc.php
@@ -546,7 +551,8 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		fmt.Fprintln(stderr, "Fetch an original-language dictionary entry from the FHL sd.php API.")
 		fmt.Fprintln(stderr, "The --sn flag is a Strong's number: G26 = New Testament Greek, H26 = Old Testament Hebrew.")
 		fmt.Fprintln(stderr, "The same number exists in both testaments (G26 agape vs H26 Abigail); prefer the G/H prefix.")
-		fmt.Fprintln(stderr, "Alternatively --keyword reverse-looks-up entries by keyword (sdict.php; traditional Chinese or English, no --simplified).")
+		fmt.Fprintln(stderr, "Alternatively --keyword reverse-looks-up entries by keyword (sdict.php; traditional Chinese or English, no --simplified),")
+		fmt.Fprintln(stderr, "or --top lists the most frequent original-language words (flash.php; default 200, max 1000).")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Flags:")
 		fs.PrintDefaults()
@@ -555,6 +561,7 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 	sn := fs.String("sn", "", "Strong's number with G/H prefix: G26 (NT Greek) or H26 (OT Hebrew); bare number uses --testament")
 	keyword := fs.String("keyword", "", "Reverse-lookup dictionary entries by keyword (mutually exclusive with --sn; no --simplified)")
 	limit := fs.Int("limit", 50, "Maximum entries per dictionary section for --keyword (0 = all)")
+	top := fs.Int("top", fhl.DefaultDictTop, "List the N most frequent original-language words (1-1000; mutually exclusive with --sn/--keyword)")
 	testament := fs.String("testament", "nt", "Testament for bare --sn numbers: nt (Greek) or ot (Hebrew)")
 	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
 	format := fs.String("output", output.FormatText, "Output format: text or json")
@@ -581,9 +588,13 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		return usageExitCode
 	}
 	testamentGiven := false
+	topGiven := false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "testament" {
+		switch f.Name {
+		case "testament":
 			testamentGiven = true
+		case "top":
+			topGiven = true
 		}
 	})
 	var testamentCode int
@@ -595,6 +606,17 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 	default:
 		fmt.Fprintf(stderr, "error: unsupported testament %q (use nt or ot)\n", *testament)
 		return usageExitCode
+	}
+	if topGiven {
+		if *sn != "" || *keyword != "" {
+			fmt.Fprintln(stderr, "error: --top and --sn/--keyword are mutually exclusive")
+			return usageExitCode
+		}
+		if *simplified {
+			fmt.Fprintln(stderr, "error: --simplified is not supported with --top")
+			return usageExitCode
+		}
+		return runDictTop(ctx, *top, testamentCode, *format, *timeout, *verbose, stdout, stderr, deps)
 	}
 	if *keyword != "" {
 		if *sn != "" {
@@ -612,7 +634,7 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		return runDictKeyword(ctx, *keyword, testamentCode, *limit, *format, *timeout, *verbose, stdout, stderr, deps)
 	}
 	if *sn == "" {
-		fmt.Fprintln(stderr, "error: one of --sn or --keyword is required")
+		fmt.Fprintln(stderr, "error: one of --sn, --keyword, or --top is required")
 		fs.Usage()
 		return usageExitCode
 	}
@@ -697,6 +719,39 @@ func runDictKeyword(ctx context.Context, keyword string, testamentCode, limit in
 		return 1
 	}
 	if err := output.RenderDictKeyword(stdout, format, response, limit); err != nil {
+		fmt.Fprintf(stderr, "error: render output: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runDictTop(ctx context.Context, top, testamentCode int, format string, timeout time.Duration, verbose bool, stdout, stderr io.Writer, deps Dependencies) int {
+	query := fhl.DictTopQuery{Testament: testamentCode, Top: top}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	logger := deps.Logger
+	if logger == nil {
+		level := slog.LevelInfo
+		if verbose {
+			level = slog.LevelDebug
+		}
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+	fetcher := deps.DictTopFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewDictTopClient(nil)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	logger.Debug("fetching FHL flash frequency list", "testament", query.Testament, "top", query.Top)
+	response, err := fetcher.FetchDictTop(reqCtx, query)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if err := output.RenderDictTop(stdout, format, response); err != nil {
 		fmt.Fprintf(stderr, "error: render output: %v\n", err)
 		return 1
 	}
@@ -1224,6 +1279,15 @@ func runPlaces(ctx context.Context, args []string, stdout, stderr io.Writer, dep
 		fmt.Fprintln(stderr, "List places and objects mentioned in a verse via the FHL sobj.php API.")
 		fmt.Fprintln(stderr, "The --book flag accepts a book ID 1-66, Chinese abbreviation, English name, or FHL abbreviation (e.g. 8, 得, or Ruth; run the books command for IDs).")
 		fmt.Fprintln(stderr, "Omit --verse for the whole chapter. Text output shows the first coordinate; JSON keeps the full objpath.")
+func runApostolicFathers(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
+	fs := flag.NewFlagSet("apostolic-fathers", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: fhl-bible-go apostolic-fathers [flags]")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Read or search Apostolic Fathers （使徒教父著作） via the FHL qaf.php/seaf.php APIs.")
+		fmt.Fprintln(stderr, "Pick exactly one mode: --list-books (the 17 works), --book with --chapter (read; --verse 1 or 1-5, omit for the whole chapter), or --query (keyword search).")
+		fmt.Fprintln(stderr, "Book names accept the full Chinese name or English abbreviation (e.g. 革利免一書 or \"1 Clem.\"); run --list-books for all 17. The translation is fixed （黃錫木主編《使徒教父著作》).")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Flags:")
 		fs.PrintDefaults()
@@ -1233,6 +1297,18 @@ func runPlaces(ctx context.Context, args []string, stdout, stderr io.Writer, dep
 	chapter := fs.Int("chapter", 0, "Chapter number (required)")
 	verse := fs.String("verse", "", "Verse expression: 2, 1-3, or 1,2 (omit for whole chapter)")
 	sitesOnly := fs.Bool("sites-only", false, "Only list places (is_site=1), hiding objects")
+	listBooks := fs.Bool("list-books", false, "List the 17 Apostolic Fathers works and exit")
+	bookName := fs.String("book", "", "Work: full Chinese name or English abbreviation (e.g. 革利免一書, \"1 Clem.\")")
+	chapter := fs.Int("chapter", 0, "Chapter number (required with --book)")
+	verse := fs.String("verse", "", "Verse or range: 1 or 1-5 (omit for whole chapter)")
+	queryText := fs.String("query", "", "Keyword to search in Apostolic Fathers text")
+	fromBook := fs.String("from-book", "", "First work of the search range (must be used with --to-book; same names as --book)")
+	toBook := fs.String("to-book", "", "Last work of the search range (must be used with --from-book; same names as --book)")
+	limit := fs.Int("limit", 50, "Maximum search records to return (0 = no limit parameter, API returns all matches)")
+	offset := fs.Int("offset", 0, "Search records to skip")
+	indexOnly := fs.Bool("index-only", false, "Print only references, without text (search only)")
+	countOnly := fs.Bool("count-only", false, "Print only the total number of matches (search only)")
+	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
 	format := fs.String("output", output.FormatText, "Output format: text or json")
 	timeout := fs.Duration("timeout", 15*time.Second, "Request timeout (e.g. 10s, 1m)")
 	verbose := fs.Bool("verbose", false, "Write debug logs to stderr")
@@ -1245,6 +1321,7 @@ func runPlaces(ctx context.Context, args []string, stdout, stderr io.Writer, dep
 	}
 	if fs.NArg() != 0 {
 		fmt.Fprintln(stderr, "error: places does not accept positional arguments")
+		fmt.Fprintln(stderr, "error: apostolic-fathers does not accept positional arguments")
 		fs.Usage()
 		return usageExitCode
 	}
@@ -1272,6 +1349,46 @@ func runPlaces(ctx context.Context, args []string, stdout, stderr io.Writer, dep
 		return usageExitCode
 	}
 
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+
+	modes := 0
+	for _, on := range []bool{*listBooks, *bookName != "", *queryText != ""} {
+		if on {
+			modes++
+		}
+	}
+	if modes != 1 {
+		fmt.Fprintln(stderr, "error: pick exactly one mode: --list-books, --book (read), or --query (search)")
+		return usageExitCode
+	}
+	readFlags := []string{"book", "chapter", "verse"}
+	searchFlags := []string{"query", "from-book", "to-book", "limit", "offset", "index-only", "count-only"}
+	var stray []string
+	switch {
+	case *listBooks:
+		stray = append(append([]string{}, readFlags...), searchFlags...)
+		if *simplified {
+			stray = append(stray, "simplified")
+		}
+	case *bookName != "":
+		stray = searchFlags
+	default:
+		stray = readFlags
+	}
+	boolValues := map[string]bool{
+		"index-only": *indexOnly, "count-only": *countOnly, "simplified": *simplified,
+	}
+	for _, name := range stray {
+		if value, isBool := boolValues[name]; isBool && !value {
+			continue
+		}
+		if set[name] {
+			fmt.Fprintf(stderr, "error: --%s cannot be combined with this mode\n", name)
+			return usageExitCode
+		}
+	}
+
 	logger := deps.Logger
 	if logger == nil {
 		level := slog.LevelInfo
@@ -1293,11 +1410,94 @@ func runPlaces(ctx context.Context, args []string, stdout, stderr io.Writer, dep
 		"book", book.Engs, "chapter", query.Chapter, "verse", query.Verse, "sites_only", *sitesOnly)
 
 	response, err := fetcher.FetchPlaces(reqCtx, query)
+	if *listBooks {
+		if err := output.RenderApostolicFathersBooks(stdout, *format, fhl.ApostolicFathersBooks); err != nil {
+			fmt.Fprintf(stderr, "error: render output: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+
+	fetcher := deps.ApostolicFathersFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewApostolicFathersClient(nil)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, *timeout)
+	defer cancel()
+
+	if *bookName != "" {
+		book, ok := fhl.ParseApostolicFathersBook(*bookName)
+		if !ok {
+			fmt.Fprintf(stderr, "error: unknown apostolic-fathers book %q (run \"fhl-bible-go apostolic-fathers --list-books\" to see valid names)\n", *bookName)
+			return usageExitCode
+		}
+		query := fhl.QAFQuery{
+			BookID:     book.ID,
+			Chapter:    *chapter,
+			Verse:      *verse,
+			Simplified: *simplified,
+		}
+		if err := query.Validate(); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return usageExitCode
+		}
+		logger.Debug("fetching FHL qaf apostolic fathers verses",
+			"book", book.Name, "chapter", query.Chapter, "verse", query.Verse)
+		response, err := fetcher.FetchApostolicFathers(reqCtx, query)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if err := output.RenderApostolicFathers(stdout, *format, response); err != nil {
+			fmt.Fprintf(stderr, "error: render output: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+
+	if (*fromBook == "") != (*toBook == "") {
+		fmt.Fprintln(stderr, "error: --from-book and --to-book must be used together")
+		return usageExitCode
+	}
+	effectiveLimit := *limit
+	if *countOnly && !set["limit"] {
+		effectiveLimit = 0
+	}
+	query := fhl.SEAFQuery{
+		Query:      *queryText,
+		Limit:      effectiveLimit,
+		Offset:     *offset,
+		CountOnly:  *countOnly,
+		IndexOnly:  *indexOnly,
+		Simplified: *simplified,
+	}
+	if *fromBook != "" {
+		from, ok := fhl.ParseApostolicFathersBook(*fromBook)
+		if !ok {
+			fmt.Fprintf(stderr, "error: unknown apostolic-fathers book %q for --from-book (run \"fhl-bible-go apostolic-fathers --list-books\" to see valid names)\n", *fromBook)
+			return usageExitCode
+		}
+		to, ok := fhl.ParseApostolicFathersBook(*toBook)
+		if !ok {
+			fmt.Fprintf(stderr, "error: unknown apostolic-fathers book %q for --to-book (run \"fhl-bible-go apostolic-fathers --list-books\" to see valid names)\n", *toBook)
+			return usageExitCode
+		}
+		query.RangeFrom = from.ID
+		query.RangeTo = to.ID
+	}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	logger.Debug("searching FHL seaf apostolic fathers verses",
+		"query", query.Query, "range_from", query.RangeFrom, "range_to", query.RangeTo)
+	response, err := fetcher.FetchApostolicFathersSearch(reqCtx, query)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
 	if err := output.RenderPlaces(stdout, *format, response, *sitesOnly); err != nil {
+	if err := output.RenderApostolicFathersSearch(stdout, *format, query, response); err != nil {
 		fmt.Fprintf(stderr, "error: render output: %v\n", err)
 		return 1
 	}
@@ -1359,10 +1559,12 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		SearchFetcher:           deps.SearchFetcher,
 		DictFetcher:             deps.DictFetcher,
 		DictKeywordFetcher:      deps.DictKeywordFetcher,
+		DictTopFetcher:          deps.DictTopFetcher,
 		CommentarySearchFetcher: deps.CommentarySearchFetcher,
 		TopicFetcher:            deps.TopicFetcher,
 		ApocryphaFetcher:        deps.ApocryphaFetcher,
 		PlacesFetcher:           deps.PlacesFetcher,
+		ApostolicFathersFetcher: deps.ApostolicFathersFetcher,
 		Timeout:                 *timeout,
 	}
 	server := mcp.NewServer(mcpDeps, logger)
