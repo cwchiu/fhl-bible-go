@@ -240,6 +240,7 @@ The same number exists in both testaments — G26 is ἀγάπη (agape) but H26
 | `--testament` | `nt` | For bare `--sn` numbers: `nt` (Greek) or `ot` (Hebrew). |
 | `--keyword` | — | Reverse-lookup by keyword (mutually exclusive with `--sn`). |
 | `--limit` | `50` | Max entries per section for `--keyword` (`0` = all). |
+| `--top` | `200` | List the N most frequent original-language words (1–1000; mutually exclusive with `--sn`/`--keyword`). |
 | `--simplified` | false | Simplified Chinese (`--sn` mode only). |
 | `--output` | `text` | `text` or `json`. |
 | `--timeout` | `15s` | Whole-request deadline. |
@@ -254,6 +255,15 @@ Reverse lookup by keyword (mutually exclusive with `--sn`; traditional Chinese o
 .\fhl-bible-go.exe dict --keyword love --limit 10
 .\fhl-bible-go.exe dict --keyword 愛 --testament ot
 ```
+
+Frequency word list (mutually exclusive with `--sn`/`--keyword`; `--testament` picks Greek/Hebrew):
+
+```powershell
+.\fhl-bible-go.exe dict --top 200
+.\fhl-bible-go.exe dict --top 50 --testament ot
+```
+
+Top results come from the FHL `flash.php` page (rank, word, Chinese gloss, occurrence count). `--top` defaults to 200 and is capped at 1000; `flash.php` returns an empty page above that instead of truncating.
 
 Keyword results come from the FHL `sdict.php` page and include only the 信望愛中文 and English dictionary sections (the 浸宣中文 section is licensed for the FHL site only and is never output). `--limit` (default 50, `0` = all) applies per section.
 

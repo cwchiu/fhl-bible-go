@@ -28,4 +28,6 @@ var (
 	ErrInvalidApocryphaQuery        = errors.New("invalid apocrypha query")
 	ErrInvalidQSubResponse          = errors.New("invalid qsub response")
 	ErrInvalidSESubResponse         = errors.New("invalid sesub response")
+	ErrInvalidDictTopQuery          = errors.New("invalid flash query")
+	ErrInvalidFlashResponse         = errors.New("invalid flash response")
 )

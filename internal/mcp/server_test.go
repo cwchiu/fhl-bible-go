@@ -914,6 +914,38 @@ func TestServe_ToolsCall_DictKeyword(t *testing.T) {
 	}
 }
 
+type fakeDictTopFetcher struct{}
+
+func (f *fakeDictTopFetcher) FetchDictTop(_ context.Context, q fhl.DictTopQuery) (fhl.DictTopResponse, error) {
+	return fhl.DictTopResponse{
+		Testament: q.Testament, Top: q.Top,
+		Entries: []fhl.DictTopEntry{{Rank: 1, Word: "καί", Gloss: "並且", Count: 9082}},
+	}, nil
+}
+
+func TestServe_ToolsCall_DictTop(t *testing.T) {
+	deps := mcp.Dependencies{DictFetcher: &fakeDictFetcher{}, DictTopFetcher: &fakeDictTopFetcher{}, Timeout: 5 * time.Second}
+	server := newTestServer(deps)
+	msg := `{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"dict","arguments":{"top":5,"testament":"ot"}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("want success, got %v", responses[0])
+	}
+	text := result["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, `"count": 9082`) {
+		t.Errorf("want top JSON with count, got %q", text)
+	}
+	for _, args := range []string{`{"top":2000}`, `{"top":5,"sn":"G26"}`, `{"top":5,"keyword":"愛"}`} {
+		msg := `{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"dict","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] != true {
+			t.Errorf("args %s: want isError, got %v", args, responses[0])
+		}
+	}
+}
+
 type fakeApocryphaFetcher struct {
 	lastRead   fhl.QSubQuery
 	lastSearch fhl.SESubQuery

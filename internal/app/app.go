@@ -29,6 +29,7 @@ type Dependencies struct {
 	SearchFetcher           fhl.SearchFetcher
 	DictFetcher             fhl.DictFetcher
 	DictKeywordFetcher      fhl.DictKeywordFetcher
+	DictTopFetcher          fhl.DictTopFetcher
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
 	TopicFetcher            fhl.TopicFetcher
 	ApocryphaFetcher        fhl.ApocryphaFetcher
@@ -542,7 +543,8 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		fmt.Fprintln(stderr, "Fetch an original-language dictionary entry from the FHL sd.php API.")
 		fmt.Fprintln(stderr, "The --sn flag is a Strong's number: G26 = New Testament Greek, H26 = Old Testament Hebrew.")
 		fmt.Fprintln(stderr, "The same number exists in both testaments (G26 agape vs H26 Abigail); prefer the G/H prefix.")
-		fmt.Fprintln(stderr, "Alternatively --keyword reverse-looks-up entries by keyword (sdict.php; traditional Chinese or English, no --simplified).")
+		fmt.Fprintln(stderr, "Alternatively --keyword reverse-looks-up entries by keyword (sdict.php; traditional Chinese or English, no --simplified),")
+		fmt.Fprintln(stderr, "or --top lists the most frequent original-language words (flash.php; default 200, max 1000).")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Flags:")
 		fs.PrintDefaults()
@@ -551,6 +553,7 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 	sn := fs.String("sn", "", "Strong's number with G/H prefix: G26 (NT Greek) or H26 (OT Hebrew); bare number uses --testament")
 	keyword := fs.String("keyword", "", "Reverse-lookup dictionary entries by keyword (mutually exclusive with --sn; no --simplified)")
 	limit := fs.Int("limit", 50, "Maximum entries per dictionary section for --keyword (0 = all)")
+	top := fs.Int("top", fhl.DefaultDictTop, "List the N most frequent original-language words (1-1000; mutually exclusive with --sn/--keyword)")
 	testament := fs.String("testament", "nt", "Testament for bare --sn numbers: nt (Greek) or ot (Hebrew)")
 	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
 	format := fs.String("output", output.FormatText, "Output format: text or json")
@@ -577,9 +580,13 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		return usageExitCode
 	}
 	testamentGiven := false
+	topGiven := false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "testament" {
+		switch f.Name {
+		case "testament":
 			testamentGiven = true
+		case "top":
+			topGiven = true
 		}
 	})
 	var testamentCode int
@@ -591,6 +598,17 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 	default:
 		fmt.Fprintf(stderr, "error: unsupported testament %q (use nt or ot)\n", *testament)
 		return usageExitCode
+	}
+	if topGiven {
+		if *sn != "" || *keyword != "" {
+			fmt.Fprintln(stderr, "error: --top and --sn/--keyword are mutually exclusive")
+			return usageExitCode
+		}
+		if *simplified {
+			fmt.Fprintln(stderr, "error: --simplified is not supported with --top")
+			return usageExitCode
+		}
+		return runDictTop(ctx, *top, testamentCode, *format, *timeout, *verbose, stdout, stderr, deps)
 	}
 	if *keyword != "" {
 		if *sn != "" {
@@ -608,7 +626,7 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		return runDictKeyword(ctx, *keyword, testamentCode, *limit, *format, *timeout, *verbose, stdout, stderr, deps)
 	}
 	if *sn == "" {
-		fmt.Fprintln(stderr, "error: one of --sn or --keyword is required")
+		fmt.Fprintln(stderr, "error: one of --sn, --keyword, or --top is required")
 		fs.Usage()
 		return usageExitCode
 	}
@@ -693,6 +711,39 @@ func runDictKeyword(ctx context.Context, keyword string, testamentCode, limit in
 		return 1
 	}
 	if err := output.RenderDictKeyword(stdout, format, response, limit); err != nil {
+		fmt.Fprintf(stderr, "error: render output: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runDictTop(ctx context.Context, top, testamentCode int, format string, timeout time.Duration, verbose bool, stdout, stderr io.Writer, deps Dependencies) int {
+	query := fhl.DictTopQuery{Testament: testamentCode, Top: top}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	logger := deps.Logger
+	if logger == nil {
+		level := slog.LevelInfo
+		if verbose {
+			level = slog.LevelDebug
+		}
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+	fetcher := deps.DictTopFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewDictTopClient(nil)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	logger.Debug("fetching FHL flash frequency list", "testament", query.Testament, "top", query.Top)
+	response, err := fetcher.FetchDictTop(reqCtx, query)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if err := output.RenderDictTop(stdout, format, response); err != nil {
 		fmt.Fprintf(stderr, "error: render output: %v\n", err)
 		return 1
 	}
@@ -1266,6 +1317,7 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		SearchFetcher:           deps.SearchFetcher,
 		DictFetcher:             deps.DictFetcher,
 		DictKeywordFetcher:      deps.DictKeywordFetcher,
+		DictTopFetcher:          deps.DictTopFetcher,
 		CommentarySearchFetcher: deps.CommentarySearchFetcher,
 		TopicFetcher:            deps.TopicFetcher,
 		ApocryphaFetcher:        deps.ApocryphaFetcher,
