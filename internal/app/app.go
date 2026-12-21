@@ -32,6 +32,7 @@ type Dependencies struct {
 	DictTopFetcher          fhl.DictTopFetcher
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
 	TopicFetcher            fhl.TopicFetcher
+	ReferenceFetcher        fhl.ReferenceFetcher
 	ApocryphaFetcher        fhl.ApocryphaFetcher
 	ApostolicFathersFetcher fhl.ApostolicFathersFetcher
 	PlacesFetcher           fhl.PlacesFetcher
@@ -93,6 +94,7 @@ func runVerse(ctx context.Context, args []string, stdout, stderr io.Writer, deps
 	book := fs.Int("book", 0, "Bible book ID (1-66, required)")
 	chapter := fs.Int("chapter", 0, "Chapter number (required)")
 	verse := fs.String("verse", "", "Verse expression: 1, 1-5, 1,5,6, 1-2,5,8-3 (omit for whole chapter)")
+	ref := fs.String("ref", "", "Reference string via qsb.php, e.g. \"約 3:16\" or \"John 3:16-18\" (cannot combine with --book/--chapter/--verse/--strong/--simplified; simplified Chinese not supported)")
 	version := fs.String("version", "nstrunv", "FHL Bible version code (run --help to see available codes)")
 	strong := fs.Bool("strong", false, "Include Strong's numbers")
 	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
@@ -118,6 +120,23 @@ func runVerse(ctx context.Context, args []string, stdout, stderr io.Writer, deps
 	if *timeout <= 0 {
 		fmt.Fprintln(stderr, "error: timeout must be positive")
 		return usageExitCode
+	}
+	if *ref != "" {
+		set := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+		if set["book"] || set["chapter"] || set["verse"] {
+			fmt.Fprintln(stderr, "error: --ref cannot be combined with --book, --chapter, or --verse")
+			return usageExitCode
+		}
+		if *strong {
+			fmt.Fprintln(stderr, "error: --ref does not support --strong")
+			return usageExitCode
+		}
+		if *simplified {
+			fmt.Fprintln(stderr, "error: --ref does not support --simplified (simplified Chinese not supported)")
+			return usageExitCode
+		}
+		return runVerseRef(ctx, *ref, *version, *format, *timeout, *verbose, stdout, stderr, deps)
 	}
 
 	query := fhl.QBQuery{
@@ -158,6 +177,43 @@ func runVerse(ctx context.Context, args []string, stdout, stderr io.Writer, deps
 		return 1
 	}
 	if err := output.Render(stdout, *format, response); err != nil {
+		fmt.Fprintf(stderr, "error: render output: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runVerseRef(ctx context.Context, ref, version, format string, timeout time.Duration, verbose bool, stdout, stderr io.Writer, deps Dependencies) int {
+	query := fhl.QSBQuery{Ref: ref, Version: version}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	logger := deps.Logger
+	if logger == nil {
+		level := slog.LevelInfo
+		if verbose {
+			level = slog.LevelDebug
+		}
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+	fetcher := deps.ReferenceFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewReferenceClient(nil)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	logger.Debug("fetching FHL qsb reference", "ref", query.Ref, "version", query.Version)
+	response, err := fetcher.FetchReference(reqCtx, query)
+	if err != nil {
+		if errors.Is(err, fhl.ErrInvalidQSBResponse) {
+			fmt.Fprintf(stderr, "error: could not parse reference %q. %s\n", ref, output.RefNotFoundHint)
+			return 1
+		}
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if err := output.RenderRef(stdout, format, response); err != nil {
 		fmt.Fprintf(stderr, "error: render output: %v\n", err)
 		return 1
 	}
@@ -1609,6 +1665,7 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		DictTopFetcher:          deps.DictTopFetcher,
 		CommentarySearchFetcher: deps.CommentarySearchFetcher,
 		TopicFetcher:            deps.TopicFetcher,
+		ReferenceFetcher:        deps.ReferenceFetcher,
 		ApocryphaFetcher:        deps.ApocryphaFetcher,
 		ApostolicFathersFetcher: deps.ApostolicFathersFetcher,
 		PlacesFetcher:           deps.PlacesFetcher,

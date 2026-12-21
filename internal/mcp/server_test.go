@@ -881,6 +881,56 @@ func TestServe_ToolsCall_TopicListAndInvalidArgs(t *testing.T) {
 	}
 }
 
+type fakeReferenceFetcher struct {
+	last fhl.QSBQuery
+	err  error
+}
+
+func (f *fakeReferenceFetcher) FetchReference(_ context.Context, q fhl.QSBQuery) (fhl.QSBResponse, error) {
+	f.last = q
+	if f.err != nil {
+		return fhl.QSBResponse{}, f.err
+	}
+	return fhl.QSBResponse{
+		Status: "success", RecordCount: 1,
+		Records: []fhl.Verse{{English: "John", Chinese: "約", Chapter: 3, Verse: 16, BibleText: "神愛世人"}},
+	}, nil
+}
+
+func TestServe_ToolsCall_VerseRef(t *testing.T) {
+	fake := &fakeReferenceFetcher{}
+	server := newTestServer(mcp.Dependencies{ReferenceFetcher: fake, Timeout: 5 * time.Second})
+	msg := `{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"verse","arguments":{"ref":"約 3:16"}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected result %v", responses[0])
+	}
+	if fake.last.Ref != "約 3:16" {
+		t.Errorf("unexpected ref query: %+v", fake.last)
+	}
+	content := result["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "約 3:16 神愛世人") {
+		t.Errorf("want ref verse text, got: %q", text)
+	}
+
+	for _, args := range []string{
+		`{"ref":"約 3:16","book":43}`,
+		`{"ref":"約 3:16","chapter":3}`,
+		`{"ref":"約 3:16","verse":"16"}`,
+		`{"ref":"約 3:16","strong":true}`,
+		`{"ref":"約 3:16","simplified":true}`,
+	} {
+		msg := `{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"verse","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] != true {
+			t.Errorf("args %s: want isError result, got %v", args, responses[0])
+		}
+	}
+}
+
 type fakeDictKeywordFetcher struct{}
 
 func (f *fakeDictKeywordFetcher) FetchDictKeyword(_ context.Context, q fhl.DictKeywordQuery) (fhl.DictKeywordResponse, error) {

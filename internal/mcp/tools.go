@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -22,6 +23,7 @@ type Dependencies struct {
 	DictTopFetcher          fhl.DictTopFetcher
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
 	TopicFetcher            fhl.TopicFetcher
+	ReferenceFetcher        fhl.ReferenceFetcher
 	ApocryphaFetcher        fhl.ApocryphaFetcher
 	ApostolicFathersFetcher fhl.ApostolicFathersFetcher
 	PlacesFetcher           fhl.PlacesFetcher
@@ -53,7 +55,7 @@ func (ts *toolSet) list() []tool {
 	return []tool{
 		{
 			Name:        "verse",
-			Description: "Fetch Bible verses from FHL qb.php API. Returns verse text with book, chapter, and verse info.",
+			Description: "Fetch Bible verses from FHL. Either give book+chapter (qb.php) or a reference string ref like \"約 3:16\" / \"John 3:16-18\" (qsb.php); ref cannot combine with book/chapter/verse/strong/simplified (simplified Chinese not supported for ref). Chinese full names and English abbreviations are not supported in ref. Returns verse text.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -62,9 +64,9 @@ func (ts *toolSet) list() []tool {
 					"verse":      map[string]any{"type": "string", "description": "Verse expression: '1', '1-5', '1,5,6' (omit for whole chapter)"},
 					"version":    versionSchema(),
 					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese (default false = traditional)"},
-					"strong":     map[string]any{"type": "boolean", "description": "Include Strong's numbers"},
+					"strong":     map[string]any{"type": "boolean", "description": "Include Strong's numbers (not with ref)"},
+					"ref":        map[string]any{"type": "string", "description": "Reference string, e.g. '約 3:16' or 'John 3:16-18'; mutually exclusive with book/chapter/verse"},
 				},
-				"required": []string{"book", "chapter"},
 			},
 		},
 		{
@@ -288,6 +290,7 @@ type verseArgs struct {
 	Book       int    `json:"book"`
 	Chapter    int    `json:"chapter"`
 	Verse      string `json:"verse"`
+	Ref        string `json:"ref"`
 	Version    string `json:"version"`
 	Simplified bool   `json:"simplified"`
 	Strong     bool   `json:"strong"`
@@ -300,6 +303,18 @@ func (ts *toolSet) callVerse(ctx context.Context, raw json.RawMessage) ([]textCo
 	}
 	if a.Version == "" {
 		a.Version = "nstrunv"
+	}
+	if a.Ref != "" {
+		if a.Book != 0 || a.Chapter != 0 || a.Verse != "" {
+			return errorContent("ref cannot be combined with book, chapter, or verse"), true
+		}
+		if a.Strong {
+			return errorContent("ref does not support strong"), true
+		}
+		if a.Simplified {
+			return errorContent("ref does not support simplified (simplified Chinese not supported)"), true
+		}
+		return ts.callVerseRef(ctx, a)
 	}
 	query := fhl.QBQuery{
 		Book:       a.Book,
@@ -323,6 +338,29 @@ func (ts *toolSet) callVerse(ctx context.Context, raw json.RawMessage) ([]textCo
 	}
 	var buf bytes.Buffer
 	if err := output.Render(&buf, output.FormatText, resp); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+func (ts *toolSet) callVerseRef(ctx context.Context, a verseArgs) ([]textContent, bool) {
+	query := fhl.QSBQuery{Ref: a.Ref, Version: a.Version}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error()), true
+	}
+	fetcher := ts.deps.ReferenceFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewReferenceClient(nil)
+	}
+	resp, err := fetcher.FetchReference(ctx, query)
+	if err != nil {
+		if errors.Is(err, fhl.ErrInvalidQSBResponse) {
+			return errorContent("could not parse reference. " + output.RefNotFoundHint), true
+		}
+		return errorContent(err.Error()), true
+	}
+	var buf bytes.Buffer
+	if err := output.RenderRef(&buf, output.FormatText, resp); err != nil {
 		return errorContent("render: " + err.Error()), true
 	}
 	return []textContent{{Type: "text", Text: buf.String()}}, false

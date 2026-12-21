@@ -45,6 +45,10 @@ Precompiled archives are also attached to each
 
 # With Strong's numbers, shorter timeout, and debug logs
 .\fhl-bible-go.exe verse --book 1 --chapter 1 --verse 1 --strong --timeout 5s --verbose
+
+# Reference string via qsb.php (Chinese abbreviation or full English name)
+.\fhl-bible-go.exe verse --ref "約 3:16"
+.\fhl-bible-go.exe verse --ref "John 3:16-18" --version esv
 ```
 
 | Flag | Default | Description |
@@ -52,6 +56,7 @@ Precompiled archives are also attached to each
 | `--book` | required | Bible book ID (1–66). 1=Genesis, 66=Revelation. |
 | `--chapter` | required | Chapter number. |
 | `--verse` | (whole chapter) | Verse expression: `1`, `1-5`, `1,5,6`, `1-2,5,8-3`. |
+| `--ref` | — | Reference string via qsb.php, e.g. `約 3:16`, `John 3:16-18`, `創 1:1;約 3:16`. Cannot combine with `--book`/`--chapter`/`--verse`/`--strong`/`--simplified` (simplified Chinese not supported). Chinese full names (約翰福音) and English abbreviations (Jn) are not supported. The variant character 啓 is normalized to 啟 automatically (e.g. `啓 3:1` works). |
 | `--version` | `nstrunv` | FHL translation code (94 versions; run `versions` for the full categorized list). |
 | `--strong` | false | Include Strong's numbers. |
 | `--simplified` | false | Simplified Chinese (`gb=1`); default is traditional. |
@@ -540,7 +545,7 @@ On Windows, use the full path:
 
 | Tool | Description |
 |---|---|
-| `verse` | Fetch Bible verses. Args: `book` (int), `chapter` (int), `verse`? (string), `version`? (string), `simplified`? (bool), `strong`? (bool) |
+| `verse` | Fetch Bible verses. Args: `book`+`chapter` (+`verse`?, `version`?, `simplified`?, `strong`?) or `ref`? (reference string like `約 3:16`; mutually exclusive with book/chapter/verse/strong/simplified) |
 | `books` | List all 66 books. No required args. |
 | `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `sources`? (int array, e.g. `[4]` = 串珠), `list_sources`? (bool, list valid sources as JSON), `simplified`? (bool) |
 | `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
