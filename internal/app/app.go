@@ -28,9 +28,12 @@ type Dependencies struct {
 	WordAnalysisFetcher     fhl.WordAnalysisFetcher
 	SearchFetcher           fhl.SearchFetcher
 	DictFetcher             fhl.DictFetcher
+	DictKeywordFetcher      fhl.DictKeywordFetcher
+	DictTopFetcher          fhl.DictTopFetcher
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
 	TopicFetcher            fhl.TopicFetcher
 	ReferenceFetcher        fhl.ReferenceFetcher
+	ApocryphaFetcher        fhl.ApocryphaFetcher
 	Logger                  *slog.Logger
 	Stdin                   io.Reader // nil falls back to os.Stdin (used by mcp command)
 }
@@ -66,6 +69,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return runVersions(args[1:], stdout, stderr)
 	case "topic":
 		return runTopic(ctx, args[1:], stdout, stderr, deps)
+	case "apocrypha":
+		return runApocrypha(ctx, args[1:], stdout, stderr, deps)
 	case "mcp":
 		return runMCP(ctx, args[1:], stdout, stderr, deps)
 	default:
@@ -214,6 +219,7 @@ func printRootUsage(w io.Writer) {
   fhl-bible-go <command> [flags]
 
 Commands:
+  apocrypha    Read/search apocrypha （次經） verses via FHL qsub.php/sesub.php
   books        List all 66 Bible book IDs and names
   commentary   Fetch commentary for a Bible verse from FHL sc.php
   commentary-search  Search commentary text by keyword via FHL ssc.php
@@ -593,12 +599,17 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		fmt.Fprintln(stderr, "Fetch an original-language dictionary entry from the FHL sd.php API.")
 		fmt.Fprintln(stderr, "The --sn flag is a Strong's number: G26 = New Testament Greek, H26 = Old Testament Hebrew.")
 		fmt.Fprintln(stderr, "The same number exists in both testaments (G26 agape vs H26 Abigail); prefer the G/H prefix.")
+		fmt.Fprintln(stderr, "Alternatively --keyword reverse-looks-up entries by keyword (sdict.php; traditional Chinese or English, no --simplified),")
+		fmt.Fprintln(stderr, "or --top lists the most frequent original-language words (flash.php; default 200, max 1000).")
 		fmt.Fprintln(stderr)
 		fmt.Fprintln(stderr, "Flags:")
 		fs.PrintDefaults()
 	}
 
 	sn := fs.String("sn", "", "Strong's number with G/H prefix: G26 (NT Greek) or H26 (OT Hebrew); bare number uses --testament")
+	keyword := fs.String("keyword", "", "Reverse-lookup dictionary entries by keyword (mutually exclusive with --sn; no --simplified)")
+	limit := fs.Int("limit", 50, "Maximum entries per dictionary section for --keyword (0 = all)")
+	top := fs.Int("top", fhl.DefaultDictTop, "List the N most frequent original-language words (1-1000; mutually exclusive with --sn/--keyword)")
 	testament := fs.String("testament", "nt", "Testament for bare --sn numbers: nt (Greek) or ot (Hebrew)")
 	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
 	format := fs.String("output", output.FormatText, "Output format: text or json")
@@ -625,9 +636,13 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		return usageExitCode
 	}
 	testamentGiven := false
+	topGiven := false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "testament" {
+		switch f.Name {
+		case "testament":
 			testamentGiven = true
+		case "top":
+			topGiven = true
 		}
 	})
 	var testamentCode int
@@ -638,6 +653,37 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		testamentCode = fhl.DictOT
 	default:
 		fmt.Fprintf(stderr, "error: unsupported testament %q (use nt or ot)\n", *testament)
+		return usageExitCode
+	}
+	if topGiven {
+		if *sn != "" || *keyword != "" {
+			fmt.Fprintln(stderr, "error: --top and --sn/--keyword are mutually exclusive")
+			return usageExitCode
+		}
+		if *simplified {
+			fmt.Fprintln(stderr, "error: --simplified is not supported with --top")
+			return usageExitCode
+		}
+		return runDictTop(ctx, *top, testamentCode, *format, *timeout, *verbose, stdout, stderr, deps)
+	}
+	if *keyword != "" {
+		if *sn != "" {
+			fmt.Fprintln(stderr, "error: --keyword and --sn are mutually exclusive")
+			return usageExitCode
+		}
+		if *simplified {
+			fmt.Fprintln(stderr, "error: --simplified is not supported with --keyword")
+			return usageExitCode
+		}
+		if *limit < 0 {
+			fmt.Fprintln(stderr, "error: limit must not be negative (0 = all)")
+			return usageExitCode
+		}
+		return runDictKeyword(ctx, *keyword, testamentCode, *limit, *format, *timeout, *verbose, stdout, stderr, deps)
+	}
+	if *sn == "" {
+		fmt.Fprintln(stderr, "error: one of --sn, --keyword, or --top is required")
+		fs.Usage()
 		return usageExitCode
 	}
 	refTestament, snNumber, prefixed, err := fhl.ParseStrongRef(*sn)
@@ -688,6 +734,72 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 		return 1
 	}
 	if err := output.RenderDict(stdout, *format, response); err != nil {
+		fmt.Fprintf(stderr, "error: render output: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runDictKeyword(ctx context.Context, keyword string, testamentCode, limit int, format string, timeout time.Duration, verbose bool, stdout, stderr io.Writer, deps Dependencies) int {
+	query := fhl.DictKeywordQuery{Testament: testamentCode, Keyword: keyword}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	logger := deps.Logger
+	if logger == nil {
+		level := slog.LevelInfo
+		if verbose {
+			level = slog.LevelDebug
+		}
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+	fetcher := deps.DictKeywordFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewDictKeywordClient(nil)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	logger.Debug("fetching FHL sdict keyword lookup", "testament", query.Testament, "keyword", query.Keyword)
+	response, err := fetcher.FetchDictKeyword(reqCtx, query)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if err := output.RenderDictKeyword(stdout, format, response, limit); err != nil {
+		fmt.Fprintf(stderr, "error: render output: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runDictTop(ctx context.Context, top, testamentCode int, format string, timeout time.Duration, verbose bool, stdout, stderr io.Writer, deps Dependencies) int {
+	query := fhl.DictTopQuery{Testament: testamentCode, Top: top}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	logger := deps.Logger
+	if logger == nil {
+		level := slog.LevelInfo
+		if verbose {
+			level = slog.LevelDebug
+		}
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+	fetcher := deps.DictTopFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewDictTopClient(nil)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	logger.Debug("fetching FHL flash frequency list", "testament", query.Testament, "top", query.Top)
+	response, err := fetcher.FetchDictTop(reqCtx, query)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if err := output.RenderDictTop(stdout, format, response); err != nil {
 		fmt.Fprintf(stderr, "error: render output: %v\n", err)
 		return 1
 	}
@@ -999,6 +1111,213 @@ func runTopic(ctx context.Context, args []string, stdout, stderr io.Writer, deps
 	return 0
 }
 
+func runApocrypha(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
+	fs := flag.NewFlagSet("apocrypha", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: fhl-bible-go apocrypha [flags]")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Read or search apocrypha （次經） verses via the FHL qsub.php/sesub.php APIs.")
+		fmt.Fprintln(stderr, "Pick exactly one mode: --list-books (the 15 books), --book with --chapter (read; --verse 1 or 1-5, omit for the whole chapter), or --query (keyword search).")
+		fmt.Fprintln(stderr, "Book names accept the Chinese abbreviation, full Chinese name, or English abbreviation (e.g. 馬一, 瑪喀比傳上卷, or 1Mc); run --list-books for all 15.")
+		fmt.Fprintln(stderr, "Versions: c1933 (default) or chdc (HTML markup in the text is stripped). --simplified only works with --query: qsub.php misparses the book name when simplified output is requested.")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Flags:")
+		fs.PrintDefaults()
+	}
+
+	listBooks := fs.Bool("list-books", false, "List the 15 apocrypha books and exit")
+	bookName := fs.String("book", "", "Apocrypha book: Chinese abbreviation, full name, or English abbreviation (e.g. 馬一, 瑪喀比傳上卷, 1Mc)")
+	chapter := fs.Int("chapter", 0, "Chapter number (required with --book)")
+	verse := fs.String("verse", "", "Verse or range: 1 or 1-5 (omit for whole chapter)")
+	queryText := fs.String("query", "", "Keyword to search in apocrypha verses")
+	fromBook := fs.String("from-book", "", "First book of the search range (must be used with --to-book; same names as --book)")
+	toBook := fs.String("to-book", "", "Last book of the search range (must be used with --from-book; same names as --book)")
+	limit := fs.Int("limit", 50, "Maximum search records to return (0 = no limit parameter, API returns all matches)")
+	offset := fs.Int("offset", 0, "Search records to skip")
+	indexOnly := fs.Bool("index-only", false, "Print only verse references, without verse text (search only)")
+	countOnly := fs.Bool("count-only", false, "Print only the total number of matches (search only)")
+	simplified := fs.Bool("simplified", false, "Use simplified Chinese (search only; default: traditional)")
+	version := fs.String("version", fhl.ApocryphaVersionDefault, "Apocrypha translation: c1933 or chdc")
+	format := fs.String("output", output.FormatText, "Output format: text or json")
+	timeout := fs.Duration("timeout", 15*time.Second, "Request timeout (e.g. 10s, 1m)")
+	verbose := fs.Bool("verbose", false, "Write debug logs to stderr")
+
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return usageExitCode
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "error: apocrypha does not accept positional arguments")
+		fs.Usage()
+		return usageExitCode
+	}
+	if *format != output.FormatText && *format != output.FormatJSON {
+		fmt.Fprintf(stderr, "error: unsupported output format %q\n", *format)
+		return usageExitCode
+	}
+	if *timeout <= 0 {
+		fmt.Fprintln(stderr, "error: timeout must be positive")
+		return usageExitCode
+	}
+	if *version != fhl.ApocryphaVersionDefault && *version != fhl.ApocryphaVersionCHDC {
+		fmt.Fprintf(stderr, "error: unsupported --version %q (use c1933 or chdc)\n", *version)
+		return usageExitCode
+	}
+
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+
+	modes := 0
+	for _, on := range []bool{*listBooks, *bookName != "", *queryText != ""} {
+		if on {
+			modes++
+		}
+	}
+	if modes != 1 {
+		fmt.Fprintln(stderr, "error: pick exactly one mode: --list-books, --book (read), or --query (search)")
+		return usageExitCode
+	}
+	// Reject flags that belong to another mode instead of silently
+	// ignoring them.
+	readFlags := []string{"book", "chapter", "verse"}
+	searchFlags := []string{"query", "from-book", "to-book", "limit", "offset", "index-only", "count-only", "simplified"}
+	var stray []string
+	switch {
+	case *listBooks:
+		stray = append(readFlags, searchFlags...)
+	case *bookName != "":
+		stray = searchFlags
+	default: // search
+		stray = readFlags
+	}
+	boolValues := map[string]bool{
+		"index-only": *indexOnly, "count-only": *countOnly, "simplified": *simplified,
+	}
+	for _, name := range stray {
+		if value, isBool := boolValues[name]; isBool && !value {
+			continue // an explicit --flag=false is not a mode conflict
+		}
+		if set[name] {
+			if name == "simplified" && *bookName != "" {
+				fmt.Fprintln(stderr, "error: --simplified is not supported when reading (--book): qsub.php misparses the book name with simplified output; use it with --query instead")
+			} else {
+				fmt.Fprintf(stderr, "error: --%s cannot be combined with this mode\n", name)
+			}
+			return usageExitCode
+		}
+	}
+
+	logger := deps.Logger
+	if logger == nil {
+		level := slog.LevelInfo
+		if *verbose {
+			level = slog.LevelDebug
+		}
+		logger = slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
+	}
+
+	if *listBooks {
+		if err := output.RenderApocryphaBooks(stdout, *format, fhl.ApocryphaBooks); err != nil {
+			fmt.Fprintf(stderr, "error: render output: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+
+	fetcher := deps.ApocryphaFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewApocryphaClient(nil)
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, *timeout)
+	defer cancel()
+
+	if *bookName != "" {
+		book, ok := fhl.ParseApocryphaBook(*bookName)
+		if !ok {
+			fmt.Fprintf(stderr, "error: unknown apocrypha book %q (run \"fhl-bible-go apocrypha --list-books\" to see valid names)\n", *bookName)
+			return usageExitCode
+		}
+		query := fhl.QSubQuery{
+			BookID:  book.ID,
+			Chapter: *chapter,
+			Verse:   *verse,
+			Version: *version,
+		}
+		if err := query.Validate(); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return usageExitCode
+		}
+		logger.Debug("fetching FHL qsub apocrypha verses",
+			"book", book.Chinese, "chapter", query.Chapter, "verse", query.Verse, "version", query.Version)
+		response, err := fetcher.FetchApocrypha(reqCtx, query)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if err := output.RenderApocrypha(stdout, *format, response); err != nil {
+			fmt.Fprintf(stderr, "error: render output: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+
+	// Search mode.
+	if (*fromBook == "") != (*toBook == "") {
+		fmt.Fprintln(stderr, "error: --from-book and --to-book must be used together")
+		return usageExitCode
+	}
+	effectiveLimit := *limit
+	if *countOnly && !set["limit"] {
+		// sesub.php caps record_count at limit even with count_only, so
+		// an unqualified --count-only must not send the default limit
+		// or it would report 50 instead of the total.
+		effectiveLimit = 0
+	}
+	query := fhl.SESubQuery{
+		Version:    *version,
+		Query:      *queryText,
+		Limit:      effectiveLimit,
+		Offset:     *offset,
+		CountOnly:  *countOnly,
+		IndexOnly:  *indexOnly,
+		Simplified: *simplified,
+	}
+	if *fromBook != "" {
+		from, ok := fhl.ParseApocryphaBook(*fromBook)
+		if !ok {
+			fmt.Fprintf(stderr, "error: unknown apocrypha book %q for --from-book (run \"fhl-bible-go apocrypha --list-books\" to see valid names)\n", *fromBook)
+			return usageExitCode
+		}
+		to, ok := fhl.ParseApocryphaBook(*toBook)
+		if !ok {
+			fmt.Fprintf(stderr, "error: unknown apocrypha book %q for --to-book (run \"fhl-bible-go apocrypha --list-books\" to see valid names)\n", *toBook)
+			return usageExitCode
+		}
+		query.RangeFrom = from.ID
+		query.RangeTo = to.ID
+	}
+	if err := query.Validate(); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	logger.Debug("searching FHL sesub apocrypha verses",
+		"query", query.Query, "version", query.Version,
+		"range_from", query.RangeFrom, "range_to", query.RangeTo)
+	response, err := fetcher.FetchApocryphaSearch(reqCtx, query)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if err := output.RenderApocryphaSearch(stdout, *format, query, response); err != nil {
+		fmt.Fprintf(stderr, "error: render output: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
 func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -1053,9 +1372,12 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		WordAnalysisFetcher:     deps.WordAnalysisFetcher,
 		SearchFetcher:           deps.SearchFetcher,
 		DictFetcher:             deps.DictFetcher,
+		DictKeywordFetcher:      deps.DictKeywordFetcher,
+		DictTopFetcher:          deps.DictTopFetcher,
 		CommentarySearchFetcher: deps.CommentarySearchFetcher,
 		TopicFetcher:            deps.TopicFetcher,
 		ReferenceFetcher:        deps.ReferenceFetcher,
+		ApocryphaFetcher:        deps.ApocryphaFetcher,
 		Timeout:                 *timeout,
 	}
 	server := mcp.NewServer(mcpDeps, logger)

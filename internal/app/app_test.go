@@ -1102,3 +1102,258 @@ func TestRun_VerseRefConflicts(t *testing.T) {
 		}
 	}
 }
+
+type fakeDictKeywordFetcher struct {
+	response fhl.DictKeywordResponse
+	last     fhl.DictKeywordQuery
+}
+
+func (f *fakeDictKeywordFetcher) FetchDictKeyword(_ context.Context, q fhl.DictKeywordQuery) (fhl.DictKeywordResponse, error) {
+	f.last = q
+	return f.response, nil
+}
+
+func TestRun_DictKeyword(t *testing.T) {
+	fake := &fakeDictKeywordFetcher{response: fhl.DictKeywordResponse{
+		Testament: fhl.DictNT, Keyword: "愛",
+		Sections: []fhl.DictKeywordSection{{Source: "fhl-zh", Name: "信望愛中文新約字典", Total: 1,
+			Entries: []fhl.DictKeywordEntry{{SN: "00026", Summary: "26 agape 愛"}}}},
+	}}
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"dict", "--keyword", "愛", "--limit", "3"},
+		&stdout, &stderr, Dependencies{DictKeywordFetcher: fake})
+	if code != 0 || !strings.Contains(stdout.String(), "G00026") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if fake.last.Keyword != "愛" || fake.last.Testament != fhl.DictNT {
+		t.Fatalf("query = %+v", fake.last)
+	}
+}
+
+func TestRun_DictKeywordInvalidArgs(t *testing.T) {
+	for _, args := range [][]string{
+		{"dict", "--keyword", "愛", "--sn", "G26"},
+		{"dict", "--keyword", "愛", "--simplified"},
+		{"dict", "--keyword", "愛", "--limit", "-1"},
+		{"dict"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := Run(context.Background(), args, &stdout, &stderr, Dependencies{})
+		if code != usageExitCode {
+			t.Errorf("args %v: code = %d, want %d (stderr %q)", args, code, usageExitCode, stderr.String())
+		}
+	}
+}
+
+type fakeDictTopFetcher struct {
+	response fhl.DictTopResponse
+	last     fhl.DictTopQuery
+}
+
+func (f *fakeDictTopFetcher) FetchDictTop(_ context.Context, q fhl.DictTopQuery) (fhl.DictTopResponse, error) {
+	f.last = q
+	return f.response, nil
+}
+
+func TestRun_DictTop(t *testing.T) {
+	fake := &fakeDictTopFetcher{response: fhl.DictTopResponse{
+		Testament: fhl.DictNT, Top: 2,
+		Entries: []fhl.DictTopEntry{
+			{Rank: 1, Word: "ὁ ἡ τό", Gloss: "視情況翻譯", Count: 20067},
+			{Rank: 2, Word: "καί", Gloss: "並且", Count: 9082},
+		},
+	}}
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"dict", "--top", "2"},
+		&stdout, &stderr, Dependencies{DictTopFetcher: fake})
+	if code != 0 || !strings.Contains(stdout.String(), "新約希臘文") || !strings.Contains(stdout.String(), "20067") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if fake.last.Top != 2 || fake.last.Testament != fhl.DictNT {
+		t.Fatalf("query = %+v", fake.last)
+	}
+}
+
+func TestRun_DictTopInvalidArgs(t *testing.T) {
+	for _, args := range [][]string{
+		{"dict", "--top", "2000"},
+		{"dict", "--top", "0"},
+		{"dict", "--top", "5", "--sn", "G26"},
+		{"dict", "--top", "5", "--keyword", "愛"},
+		{"dict", "--top", "5", "--simplified"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := Run(context.Background(), args, &stdout, &stderr, Dependencies{})
+		if code != usageExitCode {
+			t.Errorf("args %v: code = %d, want %d (stderr %q)", args, code, usageExitCode, stderr.String())
+		}
+	}
+}
+
+// --- apocrypha tests ---
+
+type fakeApocryphaFetcher struct {
+	readResponse   fhl.QSubResponse
+	searchResponse fhl.SESubResponse
+	err            error
+	gotRead        fhl.QSubQuery
+	gotSearch      fhl.SESubQuery
+}
+
+func (f *fakeApocryphaFetcher) FetchApocrypha(_ context.Context, q fhl.QSubQuery) (fhl.QSubResponse, error) {
+	f.gotRead = q
+	return f.readResponse, f.err
+}
+
+func (f *fakeApocryphaFetcher) FetchApocryphaSearch(_ context.Context, q fhl.SESubQuery) (fhl.SESubResponse, error) {
+	f.gotSearch = q
+	return f.searchResponse, f.err
+}
+
+func apocryphaDeps() Dependencies {
+	return Dependencies{ApocryphaFetcher: &fakeApocryphaFetcher{
+		readResponse: fhl.QSubResponse{Status: "success", RecordCount: 1, Version: "c1933",
+			Records: []fhl.ApocryphaVerse{{English: "1Mc", Chinese: "馬一", Chapter: 1, Verse: 1, BibleText: "亞歷山大之後"}}},
+		searchResponse: fhl.SESubResponse{Status: "success", RecordCount: 1,
+			Records: []fhl.SearchRec{{ID: 1, Chinese: "馬一", English: "1Mc", Chapter: 1, Verse: 1, BibleText: "敬畏耶和華"}}},
+	}}
+}
+
+func TestRun_ApocryphaListBooks(t *testing.T) {
+	var stdout bytes.Buffer
+	code := Run(context.Background(), []string{"apocrypha", "--list-books"},
+		&stdout, &bytes.Buffer{}, Dependencies{})
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d", code)
+	}
+	out := stdout.String()
+	for _, want := range []string{"馬一", "瑪喀比傳上卷", "1Mc", "斯補", "以斯帖補編", "Re"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("list-books output missing %q: %q", want, out)
+		}
+	}
+	if lines := strings.Count(strings.TrimRight(out, "\n"), "\n") + 1; lines != 15 {
+		t.Errorf("want 15 book lines, got %d", lines)
+	}
+}
+
+func TestRun_ApocryphaReadByEngs(t *testing.T) {
+	fake := &fakeApocryphaFetcher{readResponse: fhl.QSubResponse{
+		Status: "success", RecordCount: 1, Version: "c1933",
+		Records: []fhl.ApocryphaVerse{{English: "1Mc", Chinese: "馬一", Chapter: 1, Verse: 1, BibleText: "亞歷山大之後"}},
+	}}
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"apocrypha", "--book", "1Mc", "--chapter", "1", "--verse", "1"},
+		&stdout, &stderr, Dependencies{ApocryphaFetcher: fake})
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if fake.gotRead.BookID != 101 || fake.gotRead.Chapter != 1 ||
+		fake.gotRead.Verse != "1" || fake.gotRead.Version != "c1933" {
+		t.Errorf("unexpected read query: %+v", fake.gotRead)
+	}
+	if !strings.Contains(stdout.String(), "馬一 1:1 亞歷山大之後") {
+		t.Errorf("unexpected output: %q", stdout.String())
+	}
+}
+
+func TestRun_ApocryphaSearchRangeSimplified(t *testing.T) {
+	fake := &fakeApocryphaFetcher{searchResponse: fhl.SESubResponse{
+		Status: "success", RecordCount: 1,
+		Records: []fhl.SearchRec{{ID: 1, Chinese: "馬一", English: "1Mc", Chapter: 1, Verse: 1, BibleText: "敬畏耶和华"}},
+	}}
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"apocrypha", "--query", "敬畏", "--from-book", "馬一", "--to-book", "比",
+			"--limit", "2", "--simplified"},
+		&stdout, &stderr, Dependencies{ApocryphaFetcher: fake})
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if fake.gotSearch.RangeFrom != 101 || fake.gotSearch.RangeTo != 103 ||
+		fake.gotSearch.Limit != 2 || !fake.gotSearch.Simplified ||
+		fake.gotSearch.Version != "c1933" {
+		t.Errorf("unexpected search query: %+v", fake.gotSearch)
+	}
+	if !strings.Contains(stdout.String(), "共 1 筆") {
+		t.Errorf("unexpected output: %q", stdout.String())
+	}
+}
+
+func TestRun_ApocryphaUsageErrors(t *testing.T) {
+	tests := [][]string{
+		{"apocrypha"}, // no mode
+		{"apocrypha", "--list-books", "--book", "馬一", "--chapter", "1"},       // two modes
+		{"apocrypha", "--book", "馬一", "--chapter", "1", "--query", "敬畏"},      // two modes
+		{"apocrypha", "--list-books", "--query", "敬畏"},                        // two modes
+		{"apocrypha", "--book", "創", "--chapter", "1"},                        // unknown book
+		{"apocrypha", "--book", "馬一"},                                         // chapter required
+		{"apocrypha", "--book", "馬一", "--chapter", "1", "--simplified"},       // simplified read
+		{"apocrypha", "--book", "馬一", "--chapter", "1", "--limit", "2"},       // search flag in read
+		{"apocrypha", "--query", "敬畏", "--chapter", "1"},                      // read flag in search
+		{"apocrypha", "--query", "敬畏", "--from-book", "馬一"},                   // unpaired range
+		{"apocrypha", "--query", "敬畏", "--to-book", "比"},                      // unpaired range
+		{"apocrypha", "--query", "敬畏", "--from-book", "比", "--to-book", "馬一"}, // from > to
+		{"apocrypha", "--query", "敬畏", "--from-book", "創", "--to-book", "比"},  // unknown from-book
+		{"apocrypha", "--query", "敬畏", "--count-only", "--index-only"},        // mutually exclusive
+		{"apocrypha", "--query", "敬畏", "--limit", "-1"},                       // negative limit
+		{"apocrypha", "--book", "馬一", "--chapter", "1", "--version", "unv"},   // bad version
+		{"apocrypha", "--list-books", "--output", "xml"},                      // bad format
+		{"apocrypha", "--list-books", "extra"},                                // positional
+	}
+	for _, args := range tests {
+		code := Run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}, apocryphaDeps())
+		if code != usageExitCode {
+			t.Errorf("args %v: want exit %d, got %d", args, usageExitCode, code)
+		}
+	}
+
+	// Unknown book must point at --list-books.
+	var stderr bytes.Buffer
+	Run(context.Background(), []string{"apocrypha", "--book", "創", "--chapter", "1"},
+		&bytes.Buffer{}, &stderr, apocryphaDeps())
+	if !strings.Contains(stderr.String(), "--list-books") {
+		t.Errorf("unknown book error must hint --list-books, got: %q", stderr.String())
+	}
+	// Simplified read must explain the restriction.
+	stderr.Reset()
+	Run(context.Background(), []string{"apocrypha", "--book", "馬一", "--chapter", "1", "--simplified"},
+		&bytes.Buffer{}, &stderr, apocryphaDeps())
+	if !strings.Contains(stderr.String(), "--simplified") || !strings.Contains(stderr.String(), "--query") {
+		t.Errorf("simplified read error must explain search-only, got: %q", stderr.String())
+	}
+}
+
+func TestRun_ApocryphaHelp(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"apocrypha", "--help"},
+		&stdout, &stderr, Dependencies{})
+	if code != 0 {
+		t.Errorf("want exit 0 for apocrypha --help, got %d", code)
+	}
+	for _, want := range []string{"--list-books", "馬一", "c1933", "chdc", "--simplified"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("help must mention %q, got: %q", want, stderr.String())
+		}
+	}
+}
+
+func TestRun_ApocryphaCountOnlyNoDefaultLimit(t *testing.T) {
+	// sesub.php caps record_count at limit even with count_only, so the
+	// CLI must not send its default limit 50 for an unqualified count.
+	fake := &fakeApocryphaFetcher{searchResponse: fhl.SESubResponse{Status: "success", RecordCount: 82}}
+	var stdout bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"apocrypha", "--query", "敬畏", "--count-only"},
+		&stdout, &bytes.Buffer{}, Dependencies{ApocryphaFetcher: fake})
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d", code)
+	}
+	if fake.gotSearch.Limit != 0 || !fake.gotSearch.CountOnly {
+		t.Errorf("count-only must omit the default limit, got %+v", fake.gotSearch)
+	}
+	if stdout.String() != "82\n" {
+		t.Errorf("unexpected count output: %q", stdout.String())
+	}
+}

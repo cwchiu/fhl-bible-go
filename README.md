@@ -241,14 +241,36 @@ The same number exists in both testaments — G26 is ἀγάπη (agape) but H26
 
 | Flag | Default | Description |
 |---|---|---|
-| `--sn` | required | Strong's number: `G26` (NT Greek) or `H26` (OT Hebrew); bare number uses `--testament`. |
+| `--sn` | — | Strong's number: `G26` (NT Greek) or `H26` (OT Hebrew); bare number uses `--testament`. |
 | `--testament` | `nt` | For bare `--sn` numbers: `nt` (Greek) or `ot` (Hebrew). |
-| `--simplified` | false | Simplified Chinese. |
+| `--keyword` | — | Reverse-lookup by keyword (mutually exclusive with `--sn`). |
+| `--limit` | `50` | Max entries per section for `--keyword` (`0` = all). |
+| `--top` | `200` | List the N most frequent original-language words (1–1000; mutually exclusive with `--sn`/`--keyword`). |
+| `--simplified` | false | Simplified Chinese (`--sn` mode only). |
 | `--output` | `text` | `text` or `json`. |
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Debug logs to stderr. |
 
 An unknown Strong's number prints a not-found message and exits 0.
+
+Reverse lookup by keyword (mutually exclusive with `--sn`; traditional Chinese or English, no `--simplified`):
+
+```powershell
+.\fhl-bible-go.exe dict --keyword 愛
+.\fhl-bible-go.exe dict --keyword love --limit 10
+.\fhl-bible-go.exe dict --keyword 愛 --testament ot
+```
+
+Frequency word list (mutually exclusive with `--sn`/`--keyword`; `--testament` picks Greek/Hebrew):
+
+```powershell
+.\fhl-bible-go.exe dict --top 200
+.\fhl-bible-go.exe dict --top 50 --testament ot
+```
+
+Top results come from the FHL `flash.php` page (rank, word, Chinese gloss, occurrence count). `--top` defaults to 200 and is capped at 1000; `flash.php` returns an empty page above that instead of truncating.
+
+Keyword results come from the FHL `sdict.php` page and include only the 信望愛中文 and English dictionary sections (the 浸宣中文 section is licensed for the FHL site only and is never output). `--limit` (default 50, `0` = all) applies per section.
 
 ### `topic` — topical Bible study （主題查經）
 
@@ -283,6 +305,68 @@ Look up Torrey/Nave topical entries via the FHL `st.php` API. Pick exactly one m
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Debug logs to stderr. |
 
+### `apocrypha` — deuterocanonical books （次經）
+
+Read or search the 15 apocrypha books via the FHL `qsub.php` (read) and `sesub.php` (search) APIs. Pick exactly one mode: `--list-books` (the 15 books), `--book` with `--chapter` (read; `--verse 1` or `1-5`, omit for the whole chapter), or `--query` (keyword search).
+
+Book names accept the Chinese abbreviation, full Chinese name, or English abbreviation (e.g. `馬一`, `瑪喀比傳上卷`, or `1Mc`); an unknown name points you at `--list-books`. Search can be limited with `--from-book`/`--to-book` (same names, must be used together).
+
+Versions are `c1933` (default) or `chdc`; the `chdc` text contains HTML markup, which is stripped before output (both text and JSON). `--simplified` only works with `--query`: `qsub.php` misparses the book name when simplified output is requested (`gb=1` falls back to 拉上）, while `sesub.php` handles it correctly — a traditional keyword still matches and results come back simplified.
+
+```powershell
+# List the 15 apocrypha books
+.\fhl-bible-go.exe apocrypha --list-books
+
+# Read 1 Maccabees 1:1 (book by English abbreviation; 馬一 / 瑪喀比傳上卷 also work)
+.\fhl-bible-go.exe apocrypha --book 1Mc --chapter 1 --verse 1
+
+# Whole chapter, chdc translation (HTML stripped)
+.\fhl-bible-go.exe apocrypha --book 比 --chapter 1 --version chdc
+
+# Keyword search (default limit 50), optionally within a book range
+.\fhl-bible-go.exe apocrypha --query 敬畏 --limit 2
+.\fhl-bible-go.exe apocrypha --query 敬畏 --from-book 馬一 --to-book 比 --simplified
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--list-books` | false | List the 15 apocrypha books and exit. |
+| `--book` | — | Book: Chinese abbreviation, full name, or English abbreviation (e.g. `馬一`/`瑪喀比傳上卷`/`1Mc`). |
+| `--chapter` | — | Chapter number (required with `--book`). |
+| `--verse` | (whole chapter) | Verse or range: `1` or `1-5`. |
+| `--query` | — | Keyword to search in apocrypha verses. |
+| `--from-book` | — | First book of the search range; must be used with `--to-book` (same names as `--book`). |
+| `--to-book` | — | Last book of the search range; must be used with `--from-book`. |
+| `--limit` | `50` | Maximum search records to return (`0` = no limit parameter, API returns all matches). |
+| `--offset` | `0` | Search records to skip. |
+| `--index-only` | false | Print only verse references, without verse text (search only). |
+| `--count-only` | false | Print only the total number of matches (search only; without an explicit `--limit` no limit is sent, since the API would otherwise cap the count at the limit). |
+| `--simplified` | false | Simplified Chinese (search only; reading with it is an error, see above). |
+| `--version` | `c1933` | Apocrypha translation: `c1933` or `chdc` (HTML markup stripped). |
+| `--output` | `text` | `text` or `json`. |
+| `--timeout` | `15s` | Whole-request deadline. |
+| `--verbose` | false | Debug logs to stderr. |
+
+The 15 books (`--list-books` prints the same table; note 以斯帖補編 uses `engs` `Re`, which only means Esther additions within the apocrypha endpoints):
+
+| ID | 簡稱 | 全名 | engs |
+|---|---|---|---|
+| 101 | 馬一 | 瑪喀比傳上卷 | `1Mc` |
+| 102 | 馬二 | 瑪喀比傳下卷 | `2Mc` |
+| 103 | 比 | 多比傳 | `Tb` |
+| 104 | 滴 | 猶滴傳 | `Jth` |
+| 105 | 便 | 便西拉智訓 | `Sir` |
+| 106 | 所 | 所羅門智訓 | `Ws` |
+| 107 | 拉上 | 以斯拉續編上卷 | `1Es` |
+| 108 | 拉下 | 以斯拉續編下卷 | `2Es` |
+| 109 | 巴 | 巴錄書 | `Bar` |
+| 110 | 耶信 | 耶利米書信 | `EpJer` |
+| 111 | 禱 | 瑪拿西禱言 | `PrM` |
+| 112 | 童 | 三童歌 | `STHC` |
+| 113 | 蘇 | 蘇撒拿傳 | `Sus` |
+| 114 | 勒 | 比勒與大龍 | `Bel` |
+| 115 | 斯補 | 以斯帖補編 | `Re` |
+
 ### `versions` — list Bible translations （譯本清單）
 
 List the 94 translation version codes from the [FHL homepage](https://bible.fhl.net/index.html), grouped by category （中文譯本、珍本、英文、原文、台語、客語、原住民族語、外語）, plus the `org` alias. Use these codes as `--version` for `verse`/`search`. Rare or partial translations are listed as-is; querying a book they do not contain returns the usual not-found result.
@@ -305,7 +389,7 @@ List the 94 translation version codes from the [FHL homepage](https://bible.fhl.
 
 ### `mcp` — MCP server (stdio / Streamable HTTP / SSE)
 
-Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all nine commands (`verse`, `books`, `commentary`, `commentary-search`, `words`, `search`, `dict`, `versions`, `topic`) as MCP tools.
+Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all ten commands (`verse`, `books`, `commentary`, `commentary-search`, `words`, `search`, `dict`, `versions`, `topic`, `apocrypha`) as MCP tools.
 
 | Transport | Flag | Protocol | Description |
 |---|---|---|---|
@@ -381,9 +465,10 @@ On Windows, use the full path:
 | `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `sources`? (int array, e.g. `[4]` = 串珠), `list_sources`? (bool, list valid sources as JSON), `simplified`? (bool) |
 | `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
 | `search` | Search verses by keyword or Strong's number; returns JSON. Args: `query` (string, required), `orig`? (`keyword`/`greek`/`hebrew`), `version`? (string, default `unv`), `range`? (`all`/`nt`/`ot`), `from_book`?/`to_book`? (int), `limit`? (int, default 100), `offset`? (int), `count_only`?/`index_only`?/`simplified`? (bool) |
-| `dict` | Fetch dictionary entry by Strong's number (JSON). Args: `sn` (string `G26`/`H26` preferred, or int, required), `testament`? (`nt`/`ot`, bare numbers only), `simplified`? (bool) |
+| `dict` | Fetch dictionary entry by Strong's number, or reverse-lookup by keyword (JSON). Args: `sn`? (string `G26`/`H26` preferred, or int), `keyword`? (string, mutually exclusive with `sn`, no `simplified`), `limit`? (int, per section, default 50), `testament`? (`nt`/`ot`), `simplified`? (bool, sn mode only) |
 | `commentary_search` | Search commentary text by keyword (JSON `{total, offset, limit, record}`, locations only). Args: `query` (string, required), `sources`? (int array, default `[3]` = 信望愛站註釋）, `limit`? (int, default 50, max 500, 0 = all), `offset`? (int), `simplified`? (bool) |
 | `topic` | Look up Torrey/Nave topical entries (JSON `{total, offset, limit, record}`). Args: exactly one of `query`? (string), `id`? (int), `list`? (bool); `book`? (`torrey-en`/`naves-en`/`torrey-zh` default/`naves-zh`/`all`), `limit`? (int, default 10 or all with list, 0 = all), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool) |
+| `apocrypha` | Read/search apocrypha （次經） verses (JSON). Args: exactly one of `list_books`? (bool), `book`? (string: 簡稱/全名/engs, e.g. `馬一`/`瑪喀比傳上卷`/`1Mc`; the tool description lists all 15) with `chapter` (int) and `verse`? (`1`/`1-5`), or `query`? (string); `from_book`?/`to_book`? (string, search range), `limit`? (int, default 50), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool, search only), `version`? (`c1933` default/`chdc`, HTML stripped) |
 | `versions` | List 94 translation version codes with names/categories as JSON. Args: `category`? (string) |
 
 ### `--version` — show program version

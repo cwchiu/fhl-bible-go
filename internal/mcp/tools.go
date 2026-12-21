@@ -19,9 +19,12 @@ type Dependencies struct {
 	WordAnalysisFetcher     fhl.WordAnalysisFetcher
 	SearchFetcher           fhl.SearchFetcher
 	DictFetcher             fhl.DictFetcher
+	DictKeywordFetcher      fhl.DictKeywordFetcher
+	DictTopFetcher          fhl.DictTopFetcher
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
 	TopicFetcher            fhl.TopicFetcher
 	ReferenceFetcher        fhl.ReferenceFetcher
+	ApocryphaFetcher        fhl.ApocryphaFetcher
 	Timeout                 time.Duration
 }
 
@@ -124,15 +127,17 @@ func (ts *toolSet) list() []tool {
 		},
 		{
 			Name:        "dict",
-			Description: "Fetch an original-language dictionary entry from FHL sd.php by Strong's number. Use G prefix for New Testament Greek (G26) and H prefix for Old Testament Hebrew (H26); the same number exists in both testaments (G26 agape vs H26 Abigail). Returns Chinese/English dictionary text and cognate words as JSON.",
+			Description: "Fetch an original-language dictionary entry from FHL sd.php by Strong's number, or reverse-lookup entries by keyword (keyword, mutually exclusive with sn/top; traditional Chinese or English, no simplified), or list the most frequent original-language words (top, 1-1000, mutually exclusive with sn/keyword). Keyword results include 信望愛中文 and English dictionary sections only. Use G prefix for New Testament Greek (G26) and H prefix for Old Testament Hebrew (H26); the same number exists in both testaments (G26 agape vs H26 Abigail). Returns Chinese/English dictionary text and cognate words as JSON.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"sn":         map[string]any{"type": []string{"string", "integer"}, "description": "Strong's number: 'G26' (NT Greek) or 'H26' (OT Hebrew) preferred; a bare number uses testament"},
 					"testament":  map[string]any{"type": "string", "enum": []string{"nt", "ot"}, "description": "For bare sn numbers only: nt = Greek (default), ot = Hebrew. Must not conflict with a G/H prefix"},
-					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese (sn mode only)"},
+					"keyword":    map[string]any{"type": "string", "description": "Reverse-lookup entries by keyword, e.g. 愛 or love (mutually exclusive with sn)"},
+					"limit":      map[string]any{"type": "integer", "description": "Maximum entries per dictionary section for keyword mode (default 50; 0 = all)"},
+					"top":        map[string]any{"type": "integer", "description": "List the N most frequent original-language words for testament (1-1000, e.g. 200; mutually exclusive with sn/keyword)"},
 				},
-				"required": []string{"sn"},
 			},
 		},
 		{
@@ -165,6 +170,28 @@ func (ts *toolSet) list() []tool {
 					"index_only": map[string]any{"type": "boolean", "description": "Return id/topic/book only, without outline text"},
 					"count_only": map[string]any{"type": "boolean", "description": "Return only the total match count"},
 					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+				},
+			},
+		},
+		{
+			Name:        "apocrypha",
+			Description: "Read or search apocrypha （次經） verses via FHL qsub.php/sesub.php. Pick exactly one mode: list_books=true (the 15 books), book with chapter (read; verse '1' or '1-5', omit for the whole chapter), or query (keyword search). Versions: c1933 (default) or chdc (HTML markup stripped). simplified only works with query: qsub.php misparses the book name when simplified output is requested. Returns JSON.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"list_books": map[string]any{"type": "boolean", "description": "List the 15 apocrypha books and return"},
+					"book":       map[string]any{"type": "string", "description": apocryphaBookDescription()},
+					"chapter":    map[string]any{"type": "integer", "description": "Chapter number (required with book)"},
+					"verse":      map[string]any{"type": "string", "description": "Verse or range: '1' or '1-5' (omit for whole chapter)"},
+					"query":      map[string]any{"type": "string", "description": "Keyword to search in apocrypha verses"},
+					"from_book":  map[string]any{"type": "string", "description": "First book of the search range (must be used with to_book; same names as book)"},
+					"to_book":    map[string]any{"type": "string", "description": "Last book of the search range (must be used with from_book; same names as book)"},
+					"limit":      map[string]any{"type": "integer", "description": "Maximum search records to return (default 50; 0 = no limit parameter)"},
+					"offset":     map[string]any{"type": "integer", "description": "Search records to skip (default 0)"},
+					"index_only": map[string]any{"type": "boolean", "description": "Return references without verse text (search only)"},
+					"count_only": map[string]any{"type": "boolean", "description": "Return only the total match count (search only)"},
+					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese (search only)"},
+					"version":    map[string]any{"type": "string", "description": "Apocrypha translation (default c1933; chdc HTML markup is stripped)", "enum": []string{"c1933", "chdc"}},
 				},
 			},
 		},
@@ -207,6 +234,8 @@ func (ts *toolSet) call(ctx context.Context, name string, args json.RawMessage) 
 		return ts.callCommentarySearch(reqCtx, args)
 	case "topic":
 		return ts.callTopic(reqCtx, args)
+	case "apocrypha":
+		return ts.callApocrypha(reqCtx, args)
 	case "versions":
 		return ts.callVersions(args)
 	default:
@@ -521,6 +550,9 @@ type dictArgs struct {
 	SN         strongRef `json:"sn"`
 	Testament  string    `json:"testament"`
 	Simplified bool      `json:"simplified"`
+	Keyword    string    `json:"keyword"`
+	Limit      *int      `json:"limit"`
+	Top        *int      `json:"top"`
 }
 
 func (ts *toolSet) callDict(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
@@ -535,6 +567,66 @@ func (ts *toolSet) callDict(ctx context.Context, raw json.RawMessage) ([]textCon
 		testament = fhl.DictOT
 	default:
 		return errorContent(fmt.Sprintf("unsupported testament %q (use nt or ot)", a.Testament)), true
+	}
+	if a.Top != nil {
+		if string(a.SN) != "" || a.Keyword != "" {
+			return errorContent("top and sn/keyword are mutually exclusive"), true
+		}
+		if a.Simplified {
+			return errorContent("simplified is not supported with top"), true
+		}
+		query := fhl.DictTopQuery{Testament: testament, Top: *a.Top}
+		if err := query.Validate(); err != nil {
+			return errorContent(err.Error()), true
+		}
+		fetcher := ts.deps.DictTopFetcher
+		if fetcher == nil {
+			fetcher = fhl.NewDictTopClient(nil)
+		}
+		resp, err := fetcher.FetchDictTop(ctx, query)
+		if err != nil {
+			return errorContent(err.Error()), true
+		}
+		var buf bytes.Buffer
+		if err := output.RenderDictTop(&buf, output.FormatJSON, resp); err != nil {
+			return errorContent("render: " + err.Error()), true
+		}
+		return []textContent{{Type: "text", Text: buf.String()}}, false
+	}
+	if a.Keyword != "" {
+		if string(a.SN) != "" {
+			return errorContent("keyword and sn are mutually exclusive"), true
+		}
+		if a.Simplified {
+			return errorContent("simplified is not supported with keyword"), true
+		}
+		limit := 50
+		if a.Limit != nil {
+			limit = *a.Limit
+		}
+		if limit < 0 {
+			return errorContent("limit must not be negative (0 = all)"), true
+		}
+		query := fhl.DictKeywordQuery{Testament: testament, Keyword: a.Keyword}
+		if err := query.Validate(); err != nil {
+			return errorContent(err.Error()), true
+		}
+		fetcher := ts.deps.DictKeywordFetcher
+		if fetcher == nil {
+			fetcher = fhl.NewDictKeywordClient(nil)
+		}
+		resp, err := fetcher.FetchDictKeyword(ctx, query)
+		if err != nil {
+			return errorContent(err.Error()), true
+		}
+		var buf bytes.Buffer
+		if err := output.RenderDictKeyword(&buf, output.FormatJSON, resp, limit); err != nil {
+			return errorContent("render: " + err.Error()), true
+		}
+		return []textContent{{Type: "text", Text: buf.String()}}, false
+	}
+	if string(a.SN) == "" {
+		return errorContent("one of sn, keyword, or top is required"), true
 	}
 	refTestament, snNumber, prefixed, err := fhl.ParseStrongRef(string(a.SN))
 	if err != nil {
@@ -686,6 +778,158 @@ func (ts *toolSet) callTopic(ctx context.Context, raw json.RawMessage) ([]textCo
 	page := output.NewTopicPage(resp, limit, a.Offset, a.IndexOnly)
 	var buf bytes.Buffer
 	if err := output.RenderTopic(&buf, output.FormatJSON, page, a.IndexOnly, a.CountOnly); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- apocrypha ---
+
+type apocryphaArgs struct {
+	ListBooks  bool   `json:"list_books"`
+	Book       string `json:"book"`
+	Chapter    int    `json:"chapter"`
+	Verse      string `json:"verse"`
+	Query      string `json:"query"`
+	FromBook   string `json:"from_book"`
+	ToBook     string `json:"to_book"`
+	Limit      *int   `json:"limit"`
+	Offset     int    `json:"offset"`
+	IndexOnly  bool   `json:"index_only"`
+	CountOnly  bool   `json:"count_only"`
+	Simplified bool   `json:"simplified"`
+	Version    string `json:"version"`
+}
+
+// apocryphaBookDescription lists the 15 apocrypha books with all three
+// accepted names for the book parameter description.
+func apocryphaBookDescription() string {
+	desc := "Apocrypha book: Chinese abbreviation, full Chinese name, or English abbreviation. The 15 books (id 簡稱/全名/engs):\n"
+	for _, b := range fhl.ApocryphaBooks {
+		desc += fmt.Sprintf("  %d %s/%s/%s\n", b.ID, b.Chinese, b.Name, b.Engs)
+	}
+	return desc
+}
+
+func (ts *toolSet) callApocrypha(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
+	var a apocryphaArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	if a.Version == "" {
+		a.Version = fhl.ApocryphaVersionDefault
+	}
+	if a.Version != fhl.ApocryphaVersionDefault && a.Version != fhl.ApocryphaVersionCHDC {
+		return errorContent(fmt.Sprintf("unsupported version %q (use c1933 or chdc)", a.Version)), true
+	}
+	modes := 0
+	for _, on := range []bool{a.ListBooks, a.Book != "", a.Query != ""} {
+		if on {
+			modes++
+		}
+	}
+	if modes != 1 {
+		return errorContent("pick exactly one mode: list_books, book (read), or query (search)"), true
+	}
+	// Reject arguments that belong to another mode instead of silently
+	// ignoring them.
+	readSet := a.Chapter != 0 || a.Verse != ""
+	searchSet := a.FromBook != "" || a.ToBook != "" || a.Limit != nil || a.Offset != 0 ||
+		a.IndexOnly || a.CountOnly || a.Simplified
+	switch {
+	case a.ListBooks:
+		if readSet || searchSet {
+			return errorContent("list_books cannot be combined with read or search arguments"), true
+		}
+		var buf bytes.Buffer
+		if err := output.RenderApocryphaBooks(&buf, output.FormatJSON, fhl.ApocryphaBooks); err != nil {
+			return errorContent("render: " + err.Error()), true
+		}
+		return []textContent{{Type: "text", Text: buf.String()}}, false
+	case a.Book != "":
+		if a.Simplified {
+			return errorContent("simplified is not supported when reading (book): qsub.php misparses the book name with simplified output; use it with query instead"), true
+		}
+		if searchSet {
+			return errorContent("search arguments (from_book/to_book/limit/offset/index_only/count_only) cannot be combined with book"), true
+		}
+	default: // search
+		if readSet {
+			return errorContent("chapter/verse cannot be combined with query"), true
+		}
+	}
+
+	fetcher := ts.deps.ApocryphaFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewApocryphaClient(nil)
+	}
+
+	if a.Book != "" {
+		book, ok := fhl.ParseApocryphaBook(a.Book)
+		if !ok {
+			return errorContent(fmt.Sprintf("unknown apocrypha book %q (use list_books to see valid names)", a.Book)), true
+		}
+		query := fhl.QSubQuery{
+			BookID:  book.ID,
+			Chapter: a.Chapter,
+			Verse:   a.Verse,
+			Version: a.Version,
+		}
+		if err := query.Validate(); err != nil {
+			return errorContent(err.Error()), true
+		}
+		resp, err := fetcher.FetchApocrypha(ctx, query)
+		if err != nil {
+			return errorContent(err.Error()), true
+		}
+		var buf bytes.Buffer
+		if err := output.RenderApocrypha(&buf, output.FormatJSON, resp); err != nil {
+			return errorContent("render: " + err.Error()), true
+		}
+		return []textContent{{Type: "text", Text: buf.String()}}, false
+	}
+
+	if (a.FromBook == "") != (a.ToBook == "") {
+		return errorContent("from_book and to_book must be used together"), true
+	}
+	limit := 50
+	if a.Limit != nil {
+		limit = *a.Limit
+	} else if a.CountOnly {
+		// sesub.php caps record_count at limit even with count_only;
+		// without an explicit limit, report the total.
+		limit = 0
+	}
+	query := fhl.SESubQuery{
+		Version:    a.Version,
+		Query:      a.Query,
+		Limit:      limit,
+		Offset:     a.Offset,
+		CountOnly:  a.CountOnly,
+		IndexOnly:  a.IndexOnly,
+		Simplified: a.Simplified,
+	}
+	if a.FromBook != "" {
+		from, ok := fhl.ParseApocryphaBook(a.FromBook)
+		if !ok {
+			return errorContent(fmt.Sprintf("unknown apocrypha book %q for from_book (use list_books to see valid names)", a.FromBook)), true
+		}
+		to, ok := fhl.ParseApocryphaBook(a.ToBook)
+		if !ok {
+			return errorContent(fmt.Sprintf("unknown apocrypha book %q for to_book (use list_books to see valid names)", a.ToBook)), true
+		}
+		query.RangeFrom = from.ID
+		query.RangeTo = to.ID
+	}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error()), true
+	}
+	resp, err := fetcher.FetchApocryphaSearch(ctx, query)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	var buf bytes.Buffer
+	if err := output.RenderApocryphaSearch(&buf, output.FormatJSON, query, resp); err != nil {
 		return errorContent("render: " + err.Error()), true
 	}
 	return []textContent{{Type: "text", Text: buf.String()}}, false
