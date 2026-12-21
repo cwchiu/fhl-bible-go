@@ -28,4 +28,6 @@ var (
 	ErrInvalidApocryphaQuery        = errors.New("invalid apocrypha query")
 	ErrInvalidQSubResponse          = errors.New("invalid qsub response")
 	ErrInvalidSESubResponse         = errors.New("invalid sesub response")
+	ErrInvalidPlacesQuery           = errors.New("invalid sobj query")
+	ErrInvalidSObjResponse          = errors.New("invalid sobj response")
 )

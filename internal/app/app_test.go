@@ -1248,3 +1248,115 @@ func TestRun_ApocryphaCountOnlyNoDefaultLimit(t *testing.T) {
 		t.Errorf("unexpected count output: %q", stdout.String())
 	}
 }
+
+// --- places tests ---
+
+type fakePlacesFetcher struct {
+	response fhl.SObjResponse
+	err      error
+	gotQuery fhl.SObjQuery
+}
+
+func (f *fakePlacesFetcher) FetchPlaces(_ context.Context, q fhl.SObjQuery) (fhl.SObjResponse, error) {
+	f.gotQuery = q
+	return f.response, f.err
+}
+
+func placesDeps() (Dependencies, *fakePlacesFetcher) {
+	fake := &fakePlacesFetcher{response: fhl.SObjResponse{
+		RecordCount: 2,
+		Records: []fhl.PlaceRec{
+			{ID: 101, EName: "Bethlehem", MName: "Beit Lahm", CName: "伯利恆",
+				ObjPath: "31.705,35.202", Exp5: "大衛的故鄉", IsSite: 1, HasCollect: 1},
+			{ID: 103, EName: "bread", CName: "餅", IsSite: 0},
+		},
+	}}
+	return Dependencies{PlacesFetcher: fake}, fake
+}
+
+func TestRun_PlacesByIDAndName(t *testing.T) {
+	for _, book := range []string{"8", "得", "Ruth"} {
+		deps, fake := placesDeps()
+		var stdout, stderr bytes.Buffer
+		code := Run(context.Background(),
+			[]string{"places", "--book", book, "--chapter", "1", "--verse", "2"},
+			&stdout, &stderr, deps)
+		if code != 0 {
+			t.Fatalf("book %q: want exit 0, got %d; stderr: %s", book, code, stderr.String())
+		}
+		if fake.gotQuery.Book != 8 || fake.gotQuery.Chapter != 1 || fake.gotQuery.Verse != "2" {
+			t.Errorf("book %q: unexpected query %+v", book, fake.gotQuery)
+		}
+		out := stdout.String()
+		if !strings.Contains(out, "伯利恆 (Bethlehem)") || !strings.Contains(out, "[地點]") ||
+			!strings.Contains(out, "餅 (bread) [物件]") {
+			t.Errorf("book %q: unexpected output %q", book, out)
+		}
+	}
+}
+
+func TestRun_PlacesVerseRangeAndSitesOnly(t *testing.T) {
+	deps, fake := placesDeps()
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"places", "--book", "1", "--chapter", "2", "--verse", "1-3", "--sites-only"},
+		&stdout, &stderr, deps)
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if fake.gotQuery.Verse != "1-3" {
+		t.Errorf("verse range must pass through, got %+v", fake.gotQuery)
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "共 1 筆") || strings.Contains(out, "餅") {
+		t.Errorf("sites-only must hide objects, got %q", out)
+	}
+
+	// Comma list form.
+	deps, fake = placesDeps()
+	stdout.Reset()
+	code = Run(context.Background(),
+		[]string{"places", "--book", "8", "--chapter", "1", "--verse", "1,2", "--output", "json"},
+		&stdout, &stderr, deps)
+	if code != 0 || fake.gotQuery.Verse != "1,2" {
+		t.Fatalf("verse list: code=%d query=%+v stderr=%s", code, fake.gotQuery, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), `"objpath": "31.705,35.202"`) {
+		t.Errorf("JSON output must keep objpath, got %q", stdout.String())
+	}
+}
+
+func TestRun_PlacesNotFound(t *testing.T) {
+	deps := Dependencies{PlacesFetcher: &fakePlacesFetcher{
+		response: fhl.SObjResponse{RecordCount: 0, Records: []fhl.PlaceRec{}}}}
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"places", "--book", "8", "--chapter", "1", "--verse", "2"},
+		&stdout, &stderr, deps)
+	if code != 0 {
+		t.Fatalf("not-found must exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "查無地點或物件資料") {
+		t.Errorf("want friendly not-found message, got %q", stdout.String())
+	}
+}
+
+func TestRun_PlacesUsageErrors(t *testing.T) {
+	tests := [][]string{
+		{"places"},                // no book/chapter
+		{"places", "--book", "8"}, // no chapter
+		{"places", "--book", "67", "--chapter", "1"},  // book ID out of range
+		{"places", "--book", "路得記", "--chapter", "1"}, // unknown book name
+		{"places", "--book", "8", "--chapter", "1", "--verse", "3-1"},
+		{"places", "--book", "8", "--chapter", "1", "--verse", "a"},
+		{"places", "--book", "8", "--chapter", "1", "--output", "xml"},
+		{"places", "--book", "8", "--chapter", "1", "extra"},
+	}
+	for _, args := range tests {
+		deps, _ := placesDeps()
+		code := Run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}, deps)
+		if code != usageExitCode {
+			t.Errorf("args %v: want exit %d, got %d", args, usageExitCode, code)
+		}
+	}
+}

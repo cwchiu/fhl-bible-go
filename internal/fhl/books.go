@@ -1,5 +1,10 @@
 package fhl
 
+import (
+	"strconv"
+	"strings"
+)
+
 // Book holds the identifying information for one canonical Bible book.
 type Book struct {
 	ID      int    `json:"id"`       // 1-66, used as the --book flag value
@@ -84,6 +89,30 @@ var AllBooks = []Book{
 func BookByEngs(engs string) (Book, bool) {
 	for _, book := range AllBooks {
 		if book.Engs == engs {
+			return book, true
+		}
+	}
+	return Book{}, false
+}
+
+// ParseBook resolves a canonical book by ID ("8"), Chinese abbreviation
+// （得）, English name (Ruth), or FHL English abbreviation (Ruth, Gen).
+// English matching is case-insensitive.
+func ParseBook(name string) (Book, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Book{}, false
+	}
+	if id, err := strconv.Atoi(name); err == nil {
+		if id >= 1 && id <= len(AllBooks) {
+			return AllBooks[id-1], true
+		}
+		return Book{}, false
+	}
+	for _, book := range AllBooks {
+		if name == book.Chinese ||
+			strings.EqualFold(name, book.English) ||
+			strings.EqualFold(name, book.Engs) {
 			return book, true
 		}
 	}
