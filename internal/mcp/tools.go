@@ -51,6 +51,17 @@ func newToolSet(deps Dependencies) *toolSet {
 	return &toolSet{deps: deps}
 }
 
+// ToolNames returns the name of every MCP tool this server exposes, in list
+// order. It exists for the CLI/MCP parity guard test in internal/app.
+func ToolNames() []string {
+	tools := newToolSet(Dependencies{}).list()
+	names := make([]string, len(tools))
+	for i, t := range tools {
+		names[i] = t.Name
+	}
+	return names
+}
+
 func (ts *toolSet) list() []tool {
 	return []tool{
 		{
