@@ -1294,6 +1294,82 @@ func TestRun_ApocryphaCountOnlyNoDefaultLimit(t *testing.T) {
 	}
 }
 
+// --- apostolic-fathers tests ---
+
+type fakeAFFetcher struct {
+	readResponse   fhl.QAFResponse
+	searchResponse fhl.SEAFResponse
+	gotRead        fhl.QAFQuery
+	gotSearch      fhl.SEAFQuery
+}
+
+func (f *fakeAFFetcher) FetchApostolicFathers(_ context.Context, q fhl.QAFQuery) (fhl.QAFResponse, error) {
+	f.gotRead = q
+	return f.readResponse, nil
+}
+
+func (f *fakeAFFetcher) FetchApostolicFathersSearch(_ context.Context, q fhl.SEAFQuery) (fhl.SEAFResponse, error) {
+	f.gotSearch = q
+	return f.searchResponse, nil
+}
+
+func afDeps() Dependencies {
+	return Dependencies{ApostolicFathersFetcher: &fakeAFFetcher{
+		readResponse: fhl.QAFResponse{Status: "success", RecordCount: 1, Version: "afhuang",
+			Records: []fhl.ApostolicFathersVerse{{English: "1 Clem.", Chinese: "革利免一書", Chapter: 1, Verse: 1, BibleText: "弟兄們"}}},
+		searchResponse: fhl.SEAFResponse{Status: "success", RecordCount: 1,
+			Records: []fhl.SearchRec{{ID: 0, Chinese: "黑馬牧人書", English: "Herm.", Chapter: 0, Verse: 0, BibleText: "導論"}}},
+	}}
+}
+
+func TestRun_ApostolicFathersModes(t *testing.T) {
+	var stdout bytes.Buffer
+	code := Run(context.Background(), []string{"apostolic-fathers", "--list-books"},
+		&stdout, &bytes.Buffer{}, afDeps())
+	if code != 0 || !strings.Contains(stdout.String(), "十二使徒遺訓") {
+		t.Errorf("list-books: code %d out %q", code, stdout.String())
+	}
+	stdout.Reset()
+	code = Run(context.Background(),
+		[]string{"apostolic-fathers", "--book", "1 Clem.", "--chapter", "1", "--verse", "1", "--simplified"},
+		&stdout, &bytes.Buffer{}, afDeps())
+	if code != 0 || !strings.Contains(stdout.String(), "弟兄們") {
+		t.Errorf("read: code %d out %q", code, stdout.String())
+	}
+	stdout.Reset()
+	code = Run(context.Background(),
+		[]string{"apostolic-fathers", "--query", "敬畏", "--limit", "2"},
+		&stdout, &bytes.Buffer{}, afDeps())
+	if code != 0 || !strings.Contains(stdout.String(), "整卷導論") {
+		t.Errorf("search: code %d out %q", code, stdout.String())
+	}
+}
+
+func TestRun_ApostolicFathersInvalidArgs(t *testing.T) {
+	for _, args := range [][]string{
+		{"apostolic-fathers"},
+		{"apostolic-fathers", "--list-books", "--book", "革利免一書", "--chapter", "1"},
+		{"apostolic-fathers", "--book", "創", "--chapter", "1"},
+		{"apostolic-fathers", "--book", "革利免一書"},
+		{"apostolic-fathers", "--book", "革利免一書", "--chapter", "1", "--limit", "2"},
+		{"apostolic-fathers", "--query", "敬畏", "--chapter", "1"},
+		{"apostolic-fathers", "--query", "敬畏", "--from-book", "革利免一書"},
+		{"apostolic-fathers", "--query", "敬畏", "--from-book", "十二使徒遺訓", "--to-book", "革利免一書"},
+		{"apostolic-fathers", "--list-books", "--simplified"},
+	} {
+		code := Run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}, afDeps())
+		if code != usageExitCode {
+			t.Errorf("args %v: want exit %d, got %d", args, usageExitCode, code)
+		}
+	}
+	var stderr bytes.Buffer
+	Run(context.Background(), []string{"apostolic-fathers", "--book", "創", "--chapter", "1"},
+		&bytes.Buffer{}, &stderr, afDeps())
+	if !strings.Contains(stderr.String(), "--list-books") {
+		t.Errorf("unknown book must hint --list-books: %q", stderr.String())
+	}
+}
+
 // --- places tests ---
 
 type fakePlacesFetcher struct {
@@ -1400,78 +1476,8 @@ func TestRun_PlacesUsageErrors(t *testing.T) {
 	for _, args := range tests {
 		deps, _ := placesDeps()
 		code := Run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}, deps)
-// --- apostolic-fathers tests ---
-
-type fakeAFFetcher struct {
-	readResponse   fhl.QAFResponse
-	searchResponse fhl.SEAFResponse
-	gotRead        fhl.QAFQuery
-	gotSearch      fhl.SEAFQuery
-}
-
-func (f *fakeAFFetcher) FetchApostolicFathers(_ context.Context, q fhl.QAFQuery) (fhl.QAFResponse, error) {
-	f.gotRead = q
-	return f.readResponse, nil
-}
-
-func (f *fakeAFFetcher) FetchApostolicFathersSearch(_ context.Context, q fhl.SEAFQuery) (fhl.SEAFResponse, error) {
-	f.gotSearch = q
-	return f.searchResponse, nil
-}
-
-func afDeps() Dependencies {
-	return Dependencies{ApostolicFathersFetcher: &fakeAFFetcher{
-		readResponse: fhl.QAFResponse{Status: "success", RecordCount: 1, Version: "afhuang",
-			Records: []fhl.ApostolicFathersVerse{{English: "1 Clem.", Chinese: "革利免一書", Chapter: 1, Verse: 1, BibleText: "弟兄們"}}},
-		searchResponse: fhl.SEAFResponse{Status: "success", RecordCount: 1,
-			Records: []fhl.SearchRec{{ID: 0, Chinese: "黑馬牧人書", English: "Herm.", Chapter: 0, Verse: 0, BibleText: "導論"}}},
-	}}
-}
-
-func TestRun_ApostolicFathersModes(t *testing.T) {
-	var stdout bytes.Buffer
-	code := Run(context.Background(), []string{"apostolic-fathers", "--list-books"},
-		&stdout, &bytes.Buffer{}, afDeps())
-	if code != 0 || !strings.Contains(stdout.String(), "十二使徒遺訓") {
-		t.Errorf("list-books: code %d out %q", code, stdout.String())
-	}
-	stdout.Reset()
-	code = Run(context.Background(),
-		[]string{"apostolic-fathers", "--book", "1 Clem.", "--chapter", "1", "--verse", "1", "--simplified"},
-		&stdout, &bytes.Buffer{}, afDeps())
-	if code != 0 || !strings.Contains(stdout.String(), "弟兄們") {
-		t.Errorf("read: code %d out %q", code, stdout.String())
-	}
-	stdout.Reset()
-	code = Run(context.Background(),
-		[]string{"apostolic-fathers", "--query", "敬畏", "--limit", "2"},
-		&stdout, &bytes.Buffer{}, afDeps())
-	if code != 0 || !strings.Contains(stdout.String(), "整卷導論") {
-		t.Errorf("search: code %d out %q", code, stdout.String())
-	}
-}
-
-func TestRun_ApostolicFathersInvalidArgs(t *testing.T) {
-	for _, args := range [][]string{
-		{"apostolic-fathers"},
-		{"apostolic-fathers", "--list-books", "--book", "革利免一書", "--chapter", "1"},
-		{"apostolic-fathers", "--book", "創", "--chapter", "1"},
-		{"apostolic-fathers", "--book", "革利免一書"},
-		{"apostolic-fathers", "--book", "革利免一書", "--chapter", "1", "--limit", "2"},
-		{"apostolic-fathers", "--query", "敬畏", "--chapter", "1"},
-		{"apostolic-fathers", "--query", "敬畏", "--from-book", "革利免一書"},
-		{"apostolic-fathers", "--query", "敬畏", "--from-book", "十二使徒遺訓", "--to-book", "革利免一書"},
-		{"apostolic-fathers", "--list-books", "--simplified"},
-	} {
-		code := Run(context.Background(), args, &bytes.Buffer{}, &bytes.Buffer{}, afDeps())
 		if code != usageExitCode {
 			t.Errorf("args %v: want exit %d, got %d", args, usageExitCode, code)
 		}
-	}
-	var stderr bytes.Buffer
-	Run(context.Background(), []string{"apostolic-fathers", "--book", "創", "--chapter", "1"},
-		&bytes.Buffer{}, &stderr, afDeps())
-	if !strings.Contains(stderr.String(), "--list-books") {
-		t.Errorf("unknown book must hint --list-books: %q", stderr.String())
 	}
 }

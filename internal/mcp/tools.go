@@ -23,8 +23,8 @@ type Dependencies struct {
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
 	TopicFetcher            fhl.TopicFetcher
 	ApocryphaFetcher        fhl.ApocryphaFetcher
-	PlacesFetcher           fhl.PlacesFetcher
 	ApostolicFathersFetcher fhl.ApostolicFathersFetcher
+	PlacesFetcher           fhl.PlacesFetcher
 	Timeout                 time.Duration
 }
 
@@ -196,17 +196,6 @@ func (ts *toolSet) list() []tool {
 			},
 		},
 		{
-			Name:        "places",
-			Description: "List places and objects mentioned in a verse via FHL sobj.php. Returns JSON with the full objpath coordinates (single lat,lon point, polyline for rivers/routes, empty for objects). Set sites_only=true to hide objects (is_site=0) and list only places. Omit verse for the whole chapter.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"book":       map[string]any{"type": []string{"string", "integer"}, "description": "Bible book: ID 1-66, Chinese abbreviation, English name, or FHL abbreviation (e.g. 8, 得, or Ruth; required)"},
-					"chapter":    map[string]any{"type": "integer", "description": "Chapter number (required)"},
-					"verse":      map[string]any{"type": "string", "description": "Verse expression: '2', '1-3', or '1,2' (omit for whole chapter)"},
-					"sites_only": map[string]any{"type": "boolean", "description": "Only list places (is_site=1), hiding objects (default false)"},
-				},
-				"required": []string{"book", "chapter"},
 			Name:        "apostolic_fathers",
 			Description: "Read or search Apostolic Fathers （使徒教父著作， 17 works incl. the seven letters of Ignatius as separate works) via FHL qaf.php/seaf.php. Pick exactly one mode: list_books=true (the 17 works), book with chapter (read; verse '1' or '1-5', omit for the whole chapter), or query (keyword search; results may include whole-work introductions with chap=0/sec=0). Translation is fixed （黃錫木主編）. Returns JSON.",
 			InputSchema: map[string]any{
@@ -225,6 +214,20 @@ func (ts *toolSet) list() []tool {
 					"count_only": map[string]any{"type": "boolean", "description": "Return only the total match count (search only)"},
 					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
 				},
+			},
+		},
+		{
+			Name:        "places",
+			Description: "List places and objects mentioned in a verse via FHL sobj.php. Returns JSON with the full objpath coordinates (single lat,lon point, polyline for rivers/routes, empty for objects). Set sites_only=true to hide objects (is_site=0) and list only places. Omit verse for the whole chapter.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"book":       map[string]any{"type": []string{"string", "integer"}, "description": "Bible book: ID 1-66, Chinese abbreviation, English name, or FHL abbreviation (e.g. 8, 得, or Ruth; required)"},
+					"chapter":    map[string]any{"type": "integer", "description": "Chapter number (required)"},
+					"verse":      map[string]any{"type": "string", "description": "Verse expression: '2', '1-3', or '1,2' (omit for whole chapter)"},
+					"sites_only": map[string]any{"type": "boolean", "description": "Only list places (is_site=1), hiding objects (default false)"},
+				},
+				"required": []string{"book", "chapter"},
 			},
 		},
 		{
@@ -268,10 +271,10 @@ func (ts *toolSet) call(ctx context.Context, name string, args json.RawMessage) 
 		return ts.callTopic(reqCtx, args)
 	case "apocrypha":
 		return ts.callApocrypha(reqCtx, args)
-	case "places":
-		return ts.callPlaces(reqCtx, args)
 	case "apostolic_fathers":
 		return ts.callApostolicFathers(reqCtx, args)
+	case "places":
+		return ts.callPlaces(reqCtx, args)
 	case "versions":
 		return ts.callVersions(args)
 	default:
@@ -935,55 +938,6 @@ func (ts *toolSet) callApocrypha(ctx context.Context, raw json.RawMessage) ([]te
 	return []textContent{{Type: "text", Text: buf.String()}}, false
 }
 
-// --- places ---
-
-// bookRef accepts a canonical book as JSON string ("8", "得", "Ruth") or
-// bare JSON number (8).
-type bookRef string
-
-func (r *bookRef) UnmarshalJSON(data []byte) error {
-	var s string
-	if err := json.Unmarshal(data, &s); err == nil {
-		*r = bookRef(s)
-		return nil
-	}
-	var n int
-	if err := json.Unmarshal(data, &n); err != nil {
-		return fmt.Errorf("book must be a book ID 1-66 or a book name like \"得\"/\"Ruth\"")
-	}
-	*r = bookRef(fmt.Sprintf("%d", n))
-	return nil
-}
-
-type placesArgs struct {
-	Book      bookRef `json:"book"`
-	Chapter   int     `json:"chapter"`
-	Verse     string  `json:"verse"`
-	SitesOnly bool    `json:"sites_only"`
-}
-
-func (ts *toolSet) callPlaces(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
-	var a placesArgs
-	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
-		return errorContent("invalid arguments: " + err.Error()), true
-	}
-	book, ok := fhl.ParseBook(string(a.Book))
-	if !ok {
-		return errorContent(fmt.Sprintf("unknown book %q (use an ID 1-66, Chinese abbreviation, English name, or FHL abbreviation)", string(a.Book))), true
-	}
-	query := fhl.SObjQuery{
-		Book:    book.ID,
-		Chapter: a.Chapter,
-		Verse:   a.Verse,
-	}
-	if err := query.Validate(); err != nil {
-		return errorContent(err.Error()), true
-	}
-	fetcher := ts.deps.PlacesFetcher
-	if fetcher == nil {
-		fetcher = fhl.NewPlacesClient(nil)
-	}
-	resp, err := fetcher.FetchPlaces(ctx, query)
 // --- apostolic_fathers ---
 
 type apostolicFathersArgs struct {
@@ -1113,8 +1067,66 @@ func (ts *toolSet) callApostolicFathers(ctx context.Context, raw json.RawMessage
 		return errorContent(err.Error()), true
 	}
 	var buf bytes.Buffer
-	if err := output.RenderPlaces(&buf, output.FormatJSON, resp, a.SitesOnly); err != nil {
 	if err := output.RenderApostolicFathersSearch(&buf, output.FormatJSON, query, resp); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- places ---
+
+// bookRef accepts a canonical book as JSON string ("8", "得", "Ruth") or
+// bare JSON number (8).
+type bookRef string
+
+func (r *bookRef) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err == nil {
+		*r = bookRef(s)
+		return nil
+	}
+	var n int
+	if err := json.Unmarshal(data, &n); err != nil {
+		return fmt.Errorf("book must be a book ID 1-66 or a book name like \"得\"/\"Ruth\"")
+	}
+	*r = bookRef(fmt.Sprintf("%d", n))
+	return nil
+}
+
+type placesArgs struct {
+	Book      bookRef `json:"book"`
+	Chapter   int     `json:"chapter"`
+	Verse     string  `json:"verse"`
+	SitesOnly bool    `json:"sites_only"`
+}
+
+func (ts *toolSet) callPlaces(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
+	var a placesArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	book, ok := fhl.ParseBook(string(a.Book))
+	if !ok {
+		return errorContent(fmt.Sprintf("unknown book %q (use an ID 1-66, Chinese abbreviation, English name, or FHL abbreviation)", string(a.Book))), true
+	}
+	query := fhl.SObjQuery{
+		Book:    book.ID,
+		Chapter: a.Chapter,
+		Verse:   a.Verse,
+	}
+	if err := query.Validate(); err != nil {
+		return errorContent(err.Error()), true
+	}
+	fetcher := ts.deps.PlacesFetcher
+	if fetcher == nil {
+		fetcher = fhl.NewPlacesClient(nil)
+	}
+	resp, err := fetcher.FetchPlaces(ctx, query)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	var buf bytes.Buffer
+	if err := output.RenderPlaces(&buf, output.FormatJSON, resp, a.SitesOnly); err != nil {
 		return errorContent("render: " + err.Error()), true
 	}
 	return []textContent{{Type: "text", Text: buf.String()}}, false

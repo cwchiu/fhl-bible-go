@@ -362,33 +362,6 @@ The 15 books (`--list-books` prints the same table; note 以斯帖補編 uses `e
 | 114 | 勒 | 比勒與大龍 | `Bel` |
 | 115 | 斯補 | 以斯帖補編 | `Re` |
 
-### `places` — places and objects in a verse （地點/物件）
-
-List the places and objects mentioned in a verse via the FHL `sobj.php` API, with coordinates. `--book` accepts a book ID (1–66), Chinese abbreviation, English name, or FHL abbreviation (e.g. `8`, `得`, or `Ruth`); omit `--verse` for the whole chapter (`--verse` also accepts ranges/lists like `1-3` or `1,2`).
-
-Text output shows each record's Chinese/English/modern names, a `[地點]`/`[物件]` marker, the first coordinate (polylines such as rivers are marked `（路線，共 N 點）`), the `exp5` description, and a `[有照片/影音]` marker when photos/media exist (`has_collect=1`). JSON output preserves every field verbatim, including the full `objpath`. Use `--sites-only` to hide objects (`is_site=0`) and list only places. A verse with no places/objects prints a not-found message and exits 0.
-
-```powershell
-# Places/objects in Ruth 1:2 (book by ID; 得 or Ruth also work)
-.\fhl-bible-go.exe places --book 8 --chapter 1 --verse 2
-
-# Whole chapter, places only
-.\fhl-bible-go.exe places --book 1 --chapter 2 --sites-only
-
-# Verse range, JSON output (full objpath polyline)
-.\fhl-bible-go.exe places --book 8 --chapter 1 --verse 1-3 --output json
-### `apostolic-fathers` — Apostolic Fathers （使徒教父著作）
-
-Read or search the 17 Apostolic Fathers works via the FHL `qaf.php` (read) and `seaf.php` (search) APIs. Pick exactly one mode: `--list-books` (the 17 works), `--book` with `--chapter` (read; `--verse 1` or `1-5`, omit for the whole chapter), or `--query` (keyword search). The seven letters of Ignatius are separate works (203–209), and 十二使徒遺訓 is 212.
-
-Book names accept the full Chinese name or English abbreviation (e.g. `革利免一書` or `1 Clem.`); an unknown name points you at `--list-books`. Search can be limited with `--from-book`/`--to-book` (same names, must be used together), and results may include whole-work introductions (shown as 整卷導論， `chap=0`/`sec=0` in JSON). The translation is fixed （黃錫木主編《使徒教父著作》); HTML markup in the text is stripped before output. `--simplified` works in both read and search modes.
-
-```powershell
-# List the 17 works
-.\fhl-bible-go.exe apostolic-fathers --list-books
-
-# Read 1 Clement 1:1 (book by English abbreviation; 革利免一書 also works)
-.\fhl-bible-go.exe apostolic-fathers --book "1 Clem." --chapter 1 --verse 1
 ### `apostolic-fathers` — Apostolic Fathers （使徒教父著作）
 
 Read or search the 17 Apostolic Fathers works via the FHL `qaf.php` (read) and `seaf.php` (search) APIs. Pick exactly one mode: `--list-books` (the 17 works), `--book` with `--chapter` (read; `--verse 1` or `1-5`, omit for the whole chapter), or `--query` (keyword search). The seven letters of Ignatius are separate works (203–209), and 十二使徒遺訓 is 212.
@@ -474,8 +447,6 @@ Text output shows each record's Chinese/English/modern names, a `[地點]`/`[物
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Debug logs to stderr. |
 
-
-
 ### `versions` — list Bible translations （譯本清單）
 
 List the 94 translation version codes from the [FHL homepage](https://bible.fhl.net/index.html), grouped by category （中文譯本、珍本、英文、原文、台語、客語、原住民族語、外語）, plus the `org` alias. Use these codes as `--version` for `verse`/`search`. Rare or partial translations are listed as-is; querying a book they do not contain returns the usual not-found result.
@@ -498,7 +469,7 @@ List the 94 translation version codes from the [FHL homepage](https://bible.fhl.
 
 ### `mcp` — MCP server (stdio / Streamable HTTP / SSE)
 
-Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all eleven commands (`verse`, `books`, `commentary`, `commentary-search`, `words`, `search`, `dict`, `versions`, `topic`, `apocrypha`, `places`, `apostolic-fathers`) as MCP tools.
+Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all twelve commands (`verse`, `books`, `commentary`, `commentary-search`, `words`, `search`, `dict`, `versions`, `topic`, `apocrypha`, `apostolic-fathers`, `places`) as MCP tools.
 
 | Transport | Flag | Protocol | Description |
 |---|---|---|---|
