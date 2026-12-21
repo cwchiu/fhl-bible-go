@@ -18,6 +18,7 @@ type Dependencies struct {
 	WordAnalysisFetcher     fhl.WordAnalysisFetcher
 	SearchFetcher           fhl.SearchFetcher
 	DictFetcher             fhl.DictFetcher
+	DictKeywordFetcher      fhl.DictKeywordFetcher
 	CommentarySearchFetcher fhl.CommentarySearchFetcher
 	TopicFetcher            fhl.TopicFetcher
 	ApocryphaFetcher        fhl.ApocryphaFetcher
@@ -123,15 +124,16 @@ func (ts *toolSet) list() []tool {
 		},
 		{
 			Name:        "dict",
-			Description: "Fetch an original-language dictionary entry from FHL sd.php by Strong's number. Use G prefix for New Testament Greek (G26) and H prefix for Old Testament Hebrew (H26); the same number exists in both testaments (G26 agape vs H26 Abigail). Returns Chinese/English dictionary text and cognate words as JSON.",
+			Description: "Fetch an original-language dictionary entry from FHL sd.php by Strong's number, or reverse-lookup entries by keyword (keyword, mutually exclusive with sn; traditional Chinese or English, no simplified). Keyword results include 信望愛中文 and English dictionary sections only. Use G prefix for New Testament Greek (G26) and H prefix for Old Testament Hebrew (H26); the same number exists in both testaments (G26 agape vs H26 Abigail). Returns Chinese/English dictionary text and cognate words as JSON.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"sn":         map[string]any{"type": []string{"string", "integer"}, "description": "Strong's number: 'G26' (NT Greek) or 'H26' (OT Hebrew) preferred; a bare number uses testament"},
 					"testament":  map[string]any{"type": "string", "enum": []string{"nt", "ot"}, "description": "For bare sn numbers only: nt = Greek (default), ot = Hebrew. Must not conflict with a G/H prefix"},
-					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese (sn mode only)"},
+					"keyword":    map[string]any{"type": "string", "description": "Reverse-lookup entries by keyword, e.g. 愛 or love (mutually exclusive with sn)"},
+					"limit":      map[string]any{"type": "integer", "description": "Maximum entries per dictionary section for keyword mode (default 50; 0 = all)"},
 				},
-				"required": []string{"sn"},
 			},
 		},
 		{
@@ -508,6 +510,8 @@ type dictArgs struct {
 	SN         strongRef `json:"sn"`
 	Testament  string    `json:"testament"`
 	Simplified bool      `json:"simplified"`
+	Keyword    string    `json:"keyword"`
+	Limit      *int      `json:"limit"`
 }
 
 func (ts *toolSet) callDict(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
@@ -522,6 +526,41 @@ func (ts *toolSet) callDict(ctx context.Context, raw json.RawMessage) ([]textCon
 		testament = fhl.DictOT
 	default:
 		return errorContent(fmt.Sprintf("unsupported testament %q (use nt or ot)", a.Testament)), true
+	}
+	if a.Keyword != "" {
+		if string(a.SN) != "" {
+			return errorContent("keyword and sn are mutually exclusive"), true
+		}
+		if a.Simplified {
+			return errorContent("simplified is not supported with keyword"), true
+		}
+		limit := 50
+		if a.Limit != nil {
+			limit = *a.Limit
+		}
+		if limit < 0 {
+			return errorContent("limit must not be negative (0 = all)"), true
+		}
+		query := fhl.DictKeywordQuery{Testament: testament, Keyword: a.Keyword}
+		if err := query.Validate(); err != nil {
+			return errorContent(err.Error()), true
+		}
+		fetcher := ts.deps.DictKeywordFetcher
+		if fetcher == nil {
+			fetcher = fhl.NewDictKeywordClient(nil)
+		}
+		resp, err := fetcher.FetchDictKeyword(ctx, query)
+		if err != nil {
+			return errorContent(err.Error()), true
+		}
+		var buf bytes.Buffer
+		if err := output.RenderDictKeyword(&buf, output.FormatJSON, resp, limit); err != nil {
+			return errorContent("render: " + err.Error()), true
+		}
+		return []textContent{{Type: "text", Text: buf.String()}}, false
+	}
+	if string(a.SN) == "" {
+		return errorContent("one of sn or keyword is required"), true
 	}
 	refTestament, snNumber, prefixed, err := fhl.ParseStrongRef(string(a.SN))
 	if err != nil {

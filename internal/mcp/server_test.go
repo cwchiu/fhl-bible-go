@@ -881,6 +881,39 @@ func TestServe_ToolsCall_TopicListAndInvalidArgs(t *testing.T) {
 	}
 }
 
+type fakeDictKeywordFetcher struct{}
+
+func (f *fakeDictKeywordFetcher) FetchDictKeyword(_ context.Context, q fhl.DictKeywordQuery) (fhl.DictKeywordResponse, error) {
+	return fhl.DictKeywordResponse{
+		Testament: q.Testament, Keyword: q.Keyword,
+		Sections: []fhl.DictKeywordSection{{Source: "fhl-zh", Name: "信望愛中文新約字典", Total: 1,
+			Entries: []fhl.DictKeywordEntry{{SN: "00026", Summary: "26 agape 愛"}}}},
+	}, nil
+}
+
+func TestServe_ToolsCall_DictKeyword(t *testing.T) {
+	deps := mcp.Dependencies{DictFetcher: &fakeDictFetcher{}, DictKeywordFetcher: &fakeDictKeywordFetcher{}, Timeout: 5 * time.Second}
+	server := newTestServer(deps)
+	msg := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"dict","arguments":{"keyword":"愛","limit":3}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("want success, got %v", responses[0])
+	}
+	text := result["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, `"source": "fhl-zh"`) {
+		t.Errorf("want keyword JSON with source, got %q", text)
+	}
+	for _, args := range []string{`{"keyword":"愛","sn":"G26"}`, `{"keyword":"愛","simplified":true}`, `{}`} {
+		msg := `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"dict","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] != true {
+			t.Errorf("args %s: want isError, got %v", args, responses[0])
+		}
+	}
+}
+
 type fakeApocryphaFetcher struct {
 	lastRead   fhl.QSubQuery
 	lastSearch fhl.SESubQuery

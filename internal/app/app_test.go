@@ -1039,6 +1039,48 @@ func TestRun_TopicHelp(t *testing.T) {
 	}
 }
 
+type fakeDictKeywordFetcher struct {
+	response fhl.DictKeywordResponse
+	last     fhl.DictKeywordQuery
+}
+
+func (f *fakeDictKeywordFetcher) FetchDictKeyword(_ context.Context, q fhl.DictKeywordQuery) (fhl.DictKeywordResponse, error) {
+	f.last = q
+	return f.response, nil
+}
+
+func TestRun_DictKeyword(t *testing.T) {
+	fake := &fakeDictKeywordFetcher{response: fhl.DictKeywordResponse{
+		Testament: fhl.DictNT, Keyword: "愛",
+		Sections: []fhl.DictKeywordSection{{Source: "fhl-zh", Name: "信望愛中文新約字典", Total: 1,
+			Entries: []fhl.DictKeywordEntry{{SN: "00026", Summary: "26 agape 愛"}}}},
+	}}
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"dict", "--keyword", "愛", "--limit", "3"},
+		&stdout, &stderr, Dependencies{DictKeywordFetcher: fake})
+	if code != 0 || !strings.Contains(stdout.String(), "G00026") {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+	if fake.last.Keyword != "愛" || fake.last.Testament != fhl.DictNT {
+		t.Fatalf("query = %+v", fake.last)
+	}
+}
+
+func TestRun_DictKeywordInvalidArgs(t *testing.T) {
+	for _, args := range [][]string{
+		{"dict", "--keyword", "愛", "--sn", "G26"},
+		{"dict", "--keyword", "愛", "--simplified"},
+		{"dict", "--keyword", "愛", "--limit", "-1"},
+		{"dict"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := Run(context.Background(), args, &stdout, &stderr, Dependencies{})
+		if code != usageExitCode {
+			t.Errorf("args %v: code = %d, want %d (stderr %q)", args, code, usageExitCode, stderr.String())
+		}
+	}
+}
+
 // --- apocrypha tests ---
 
 type fakeApocryphaFetcher struct {

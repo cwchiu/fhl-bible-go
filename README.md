@@ -236,14 +236,26 @@ The same number exists in both testaments — G26 is ἀγάπη (agape) but H26
 
 | Flag | Default | Description |
 |---|---|---|
-| `--sn` | required | Strong's number: `G26` (NT Greek) or `H26` (OT Hebrew); bare number uses `--testament`. |
+| `--sn` | — | Strong's number: `G26` (NT Greek) or `H26` (OT Hebrew); bare number uses `--testament`. |
 | `--testament` | `nt` | For bare `--sn` numbers: `nt` (Greek) or `ot` (Hebrew). |
-| `--simplified` | false | Simplified Chinese. |
+| `--keyword` | — | Reverse-lookup by keyword (mutually exclusive with `--sn`). |
+| `--limit` | `50` | Max entries per section for `--keyword` (`0` = all). |
+| `--simplified` | false | Simplified Chinese (`--sn` mode only). |
 | `--output` | `text` | `text` or `json`. |
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Debug logs to stderr. |
 
 An unknown Strong's number prints a not-found message and exits 0.
+
+Reverse lookup by keyword (mutually exclusive with `--sn`; traditional Chinese or English, no `--simplified`):
+
+```powershell
+.\fhl-bible-go.exe dict --keyword 愛
+.\fhl-bible-go.exe dict --keyword love --limit 10
+.\fhl-bible-go.exe dict --keyword 愛 --testament ot
+```
+
+Keyword results come from the FHL `sdict.php` page and include only the 信望愛中文 and English dictionary sections (the 浸宣中文 section is licensed for the FHL site only and is never output). `--limit` (default 50, `0` = all) applies per section.
 
 ### `topic` — topical Bible study （主題查經）
 
@@ -438,7 +450,7 @@ On Windows, use the full path:
 | `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `sources`? (int array, e.g. `[4]` = 串珠), `list_sources`? (bool, list valid sources as JSON), `simplified`? (bool) |
 | `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
 | `search` | Search verses by keyword or Strong's number; returns JSON. Args: `query` (string, required), `orig`? (`keyword`/`greek`/`hebrew`), `version`? (string, default `unv`), `range`? (`all`/`nt`/`ot`), `from_book`?/`to_book`? (int), `limit`? (int, default 100), `offset`? (int), `count_only`?/`index_only`?/`simplified`? (bool) |
-| `dict` | Fetch dictionary entry by Strong's number (JSON). Args: `sn` (string `G26`/`H26` preferred, or int, required), `testament`? (`nt`/`ot`, bare numbers only), `simplified`? (bool) |
+| `dict` | Fetch dictionary entry by Strong's number, or reverse-lookup by keyword (JSON). Args: `sn`? (string `G26`/`H26` preferred, or int), `keyword`? (string, mutually exclusive with `sn`, no `simplified`), `limit`? (int, per section, default 50), `testament`? (`nt`/`ot`), `simplified`? (bool, sn mode only) |
 | `commentary_search` | Search commentary text by keyword (JSON `{total, offset, limit, record}`, locations only). Args: `query` (string, required), `sources`? (int array, default `[3]` = 信望愛站註釋）, `limit`? (int, default 50, max 500, 0 = all), `offset`? (int), `simplified`? (bool) |
 | `topic` | Look up Torrey/Nave topical entries (JSON `{total, offset, limit, record}`). Args: exactly one of `query`? (string), `id`? (int), `list`? (bool); `book`? (`torrey-en`/`naves-en`/`torrey-zh` default/`naves-zh`/`all`), `limit`? (int, default 10 or all with list, 0 = all), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool) |
 | `apocrypha` | Read/search apocrypha （次經） verses (JSON). Args: exactly one of `list_books`? (bool), `book`? (string: 簡稱/全名/engs, e.g. `馬一`/`瑪喀比傳上卷`/`1Mc`; the tool description lists all 15) with `chapter` (int) and `verse`? (`1`/`1-5`), or `query`? (string); `from_book`?/`to_book`? (string, search range), `limit`? (int, default 50), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool, search only), `version`? (`c1933` default/`chdc`, HTML stripped) |

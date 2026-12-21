@@ -23,6 +23,8 @@ var (
 	ErrCommentarySearchTooMany      = errors.New("commentary search matched too many records")
 	ErrInvalidTopicQuery            = errors.New("invalid st query")
 	ErrInvalidSTResponse            = errors.New("invalid st response")
+	ErrInvalidDictKeywordQuery      = errors.New("invalid sdict query")
+	ErrInvalidSDictResponse         = errors.New("invalid sdict response")
 	ErrInvalidApocryphaQuery        = errors.New("invalid apocrypha query")
 	ErrInvalidQSubResponse          = errors.New("invalid qsub response")
 	ErrInvalidSESubResponse         = errors.New("invalid sesub response")
