@@ -33,4 +33,6 @@ var (
 	ErrInvalidApostolicFathersQuery = errors.New("invalid apostolic-fathers query")
 	ErrInvalidQAFResponse           = errors.New("invalid qaf response")
 	ErrInvalidSEAFResponse          = errors.New("invalid seaf response")
+	ErrInvalidPlacesQuery           = errors.New("invalid sobj query")
+	ErrInvalidSObjResponse          = errors.New("invalid sobj response")
 )
