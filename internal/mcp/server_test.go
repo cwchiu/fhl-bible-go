@@ -913,6 +913,7 @@ func TestServe_ToolsCall_DictKeyword(t *testing.T) {
 		}
 	}
 }
+
 type fakeApocryphaFetcher struct {
 	lastRead   fhl.QSubQuery
 	lastSearch fhl.SESubQuery

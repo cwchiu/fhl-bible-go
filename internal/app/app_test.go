@@ -1079,6 +1079,8 @@ func TestRun_DictKeywordInvalidArgs(t *testing.T) {
 			t.Errorf("args %v: code = %d, want %d (stderr %q)", args, code, usageExitCode, stderr.String())
 		}
 	}
+}
+
 // --- apocrypha tests ---
 
 type fakeApocryphaFetcher struct {
