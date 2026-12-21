@@ -25,6 +25,25 @@ func TestQSBQuery_ValidateAndURL(t *testing.T) {
 	}
 }
 
+func TestQSBQuery_NormalizesVariantCharacter(t *testing.T) {
+	// 啓 (U+5553) must be sent as 啟 (U+555F); qsb.php only accepts 啟.
+	u, err := QSBQuery{Ref: "啓 3:1", Version: "unv"}.URL()
+	if err != nil {
+		t.Fatalf("URL error: %v", err)
+	}
+	if got := u.Query().Get("qstr"); got != "啟 3:1" {
+		t.Errorf("qstr = %q, want %q", got, "啟 3:1")
+	}
+	// Ordinary references pass through unchanged.
+	u, err = QSBQuery{Ref: "約 3:16;啟 3:1", Version: "unv"}.URL()
+	if err != nil {
+		t.Fatalf("URL error: %v", err)
+	}
+	if got := u.Query().Get("qstr"); got != "約 3:16;啟 3:1" {
+		t.Errorf("qstr = %q, want unchanged", got)
+	}
+}
+
 func TestValidateQSBResponse(t *testing.T) {
 	ok := QSBResponse{Status: "success", RecordCount: 1, Records: []Verse{
 		{English: "John", Chinese: "約", Chapter: 3, Verse: 16, BibleText: "神愛世人"},

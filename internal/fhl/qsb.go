@@ -50,10 +50,17 @@ func (q QSBQuery) URL() (*url.URL, error) {
 	return q.urlForEndpoint(endpoint), nil
 }
 
+// qsbRefNormalizer maps variant characters qsb.php does not recognize to
+// the form it expects. 啓 (U+5553) is a common variant of 啟 (U+555F,
+// 啟示錄 abbreviation); qsb.php only accepts 啟. Other book abbreviations
+// have no confirmed variant issue (e.g. 歷代志 abbreviation is 代上, so
+// 歴/歷 normalization would not help), so the map stays minimal.
+var qsbRefNormalizer = strings.NewReplacer("啓", "啟")
+
 func (q QSBQuery) urlForEndpoint(endpoint *url.URL) *url.URL {
 	u := *endpoint
 	values := u.Query()
-	values.Set("qstr", q.Ref)
+	values.Set("qstr", qsbRefNormalizer.Replace(q.Ref))
 	values.Set("version", q.Version)
 	u.RawQuery = values.Encode()
 	return &u
