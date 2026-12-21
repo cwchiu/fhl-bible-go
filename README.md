@@ -367,6 +367,91 @@ The 15 books (`--list-books` prints the same table; note 以斯帖補編 uses `e
 | 114 | 勒 | 比勒與大龍 | `Bel` |
 | 115 | 斯補 | 以斯帖補編 | `Re` |
 
+### `apostolic-fathers` — Apostolic Fathers （使徒教父著作）
+
+Read or search the 17 Apostolic Fathers works via the FHL `qaf.php` (read) and `seaf.php` (search) APIs. Pick exactly one mode: `--list-books` (the 17 works), `--book` with `--chapter` (read; `--verse 1` or `1-5`, omit for the whole chapter), or `--query` (keyword search). The seven letters of Ignatius are separate works (203–209), and 十二使徒遺訓 is 212.
+
+Book names accept the full Chinese name or English abbreviation (e.g. `革利免一書` or `1 Clem.`); an unknown name points you at `--list-books`. Search can be limited with `--from-book`/`--to-book` (same names, must be used together), and results may include whole-work introductions (shown as 整卷導論， `chap=0`/`sec=0` in JSON). The translation is fixed （黃錫木主編《使徒教父著作》); HTML markup in the text is stripped before output. `--simplified` works in both read and search modes.
+
+```powershell
+# List the 17 works
+.\fhl-bible-go.exe apostolic-fathers --list-books
+
+# Read 1 Clement 1:1 (book by English abbreviation; 革利免一書 also works)
+.\fhl-bible-go.exe apostolic-fathers --book "1 Clem." --chapter 1 --verse 1
+
+# Keyword search (default limit 50), optionally within a work range
+.\fhl-bible-go.exe apostolic-fathers --query 敬畏 --limit 2
+.\fhl-bible-go.exe apostolic-fathers --query 敬畏 --from-book 革利免一書 --to-book 革利免二書
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--list-books` | false | List the 17 works and exit. |
+| `--book` | — | Work: full Chinese name or English abbreviation (e.g. `革利免一書`/`1 Clem.`). |
+| `--chapter` | — | Chapter number (required with `--book`). |
+| `--verse` | (whole chapter) | Verse or range: `1` or `1-5`. |
+| `--query` | — | Keyword to search in Apostolic Fathers text. |
+| `--from-book` | — | First work of the search range; must be used with `--to-book` (same names as `--book`). |
+| `--to-book` | — | Last work of the search range; must be used with `--from-book`. |
+| `--limit` | `50` | Maximum search records to return (`0` = no limit parameter, API returns all matches). |
+| `--offset` | `0` | Search records to skip. |
+| `--index-only` | false | Print only references, without text (search only). |
+| `--count-only` | false | Print only the total number of matches (search only). |
+| `--simplified` | false | Simplified Chinese (read and search). |
+| `--output` | `text` | `text` or `json`. |
+| `--timeout` | `15s` | Whole-request deadline. |
+| `--verbose` | false | Debug logs to stderr. |
+
+The 17 works (`--list-books` prints the same table):
+
+| ID | 全名 | engs |
+|---|---|---|
+| 201 | 革利免一書 | `1 Clem.` |
+| 202 | 革利免二書 | `2 Clem.` |
+| 203 | 伊格那丟致以弗所人書 | `Ign. Eph.` |
+| 204 | 伊格那丟致馬內夏人書 | `Ign. Mag.` |
+| 205 | 伊格那丟致他拉勒人書 | `Ign. Trall.` |
+| 206 | 伊格那丟致羅馬人書 | `Ign. Rom.` |
+| 207 | 伊格那丟致非拉鐵非人書 | `Ign. Phld.` |
+| 208 | 伊格那丟致士每拿人書 | `Ign. Smyrn.` |
+| 209 | 伊格那丟致坡旅甲書 | `Ign. Pol.` |
+| 210 | 坡旅甲致腓立比人書 | `Pol. Phil.` |
+| 211 | 坡旅甲殉道記 | `Mart. Pol.` |
+| 212 | 十二使徒遺訓 | `Did.` |
+| 213 | 巴拿巴書信 | `Barn.` |
+| 214 | 黑馬牧人書 | `Herm.` |
+| 215 | 致丟格那妥書 | `Diogn.` |
+| 216 | 帕皮亞殘篇 | `Frag. Papias` |
+| 217 | 衆長老的傳統 | `Trad. Elders` |
+
+### `places` — places and objects in a verse （地點/物件）
+
+List the places and objects mentioned in a verse via the FHL `sobj.php` API, with coordinates. `--book` accepts a book ID (1–66), Chinese abbreviation, English name, or FHL abbreviation (e.g. `8`, `得`, or `Ruth`); omit `--verse` for the whole chapter (`--verse` also accepts ranges/lists like `1-3` or `1,2`).
+
+Text output shows each record's Chinese/English/modern names, a `[地點]`/`[物件]` marker, the first coordinate (polylines such as rivers are marked `（路線，共 N 點）`), the `exp5` description, and a `[有照片/影音]` marker when photos/media exist (`has_collect=1`). JSON output preserves every field verbatim, including the full `objpath`. Use `--sites-only` to hide objects (`is_site=0`) and list only places. A verse with no places/objects prints a not-found message and exits 0.
+
+```powershell
+# Places/objects in Ruth 1:2 (book by ID; 得 or Ruth also work)
+.\fhl-bible-go.exe places --book 8 --chapter 1 --verse 2
+
+# Whole chapter, places only
+.\fhl-bible-go.exe places --book 1 --chapter 2 --sites-only
+
+# Verse range, JSON output (full objpath polyline)
+.\fhl-bible-go.exe places --book 8 --chapter 1 --verse 1-3 --output json
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--book` | required | Book ID (1–66), Chinese abbreviation, English name, or FHL abbreviation (e.g. `8`/`得`/`Ruth`). |
+| `--chapter` | required | Chapter number. |
+| `--verse` | (whole chapter) | Verse expression: `2`, `1-3`, or `1,2`. |
+| `--sites-only` | false | Only list places (`is_site=1`), hiding objects. |
+| `--output` | `text` | `text` or `json` (JSON keeps the full `objpath` and all fields). |
+| `--timeout` | `15s` | Whole-request deadline. |
+| `--verbose` | false | Debug logs to stderr. |
+
 ### `versions` — list Bible translations （譯本清單）
 
 List the 94 translation version codes from the [FHL homepage](https://bible.fhl.net/index.html), grouped by category （中文譯本、珍本、英文、原文、台語、客語、原住民族語、外語）, plus the `org` alias. Use these codes as `--version` for `verse`/`search`. Rare or partial translations are listed as-is; querying a book they do not contain returns the usual not-found result.
@@ -390,6 +475,7 @@ List the 94 translation version codes from the [FHL homepage](https://bible.fhl.
 ### `mcp` — MCP server (stdio / Streamable HTTP / SSE)
 
 Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all ten commands (`verse`, `books`, `commentary`, `commentary-search`, `words`, `search`, `dict`, `versions`, `topic`, `apocrypha`) as MCP tools.
+Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all twelve commands (`verse`, `books`, `commentary`, `commentary-search`, `words`, `search`, `dict`, `versions`, `topic`, `apocrypha`, `apostolic-fathers`, `places`) as MCP tools.
 
 | Transport | Flag | Protocol | Description |
 |---|---|---|---|
@@ -469,6 +555,7 @@ On Windows, use the full path:
 | `commentary_search` | Search commentary text by keyword (JSON `{total, offset, limit, record}`, locations only). Args: `query` (string, required), `sources`? (int array, default `[3]` = 信望愛站註釋）, `limit`? (int, default 50, max 500, 0 = all), `offset`? (int), `simplified`? (bool) |
 | `topic` | Look up Torrey/Nave topical entries (JSON `{total, offset, limit, record}`). Args: exactly one of `query`? (string), `id`? (int), `list`? (bool); `book`? (`torrey-en`/`naves-en`/`torrey-zh` default/`naves-zh`/`all`), `limit`? (int, default 10 or all with list, 0 = all), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool) |
 | `apocrypha` | Read/search apocrypha （次經） verses (JSON). Args: exactly one of `list_books`? (bool), `book`? (string: 簡稱/全名/engs, e.g. `馬一`/`瑪喀比傳上卷`/`1Mc`; the tool description lists all 15) with `chapter` (int) and `verse`? (`1`/`1-5`), or `query`? (string); `from_book`?/`to_book`? (string, search range), `limit`? (int, default 50), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool, search only), `version`? (`c1933` default/`chdc`, HTML stripped) |
+| `places` | List places/objects in a verse via sobj.php (JSON, full `objpath`). Args: `book` (int ID 1–66 or string 簡稱/English/engs, e.g. `8`/`得`/`Ruth`, required), `chapter` (int, required), `verse`? (`2`/`1-3`/`1,2`; omit for whole chapter), `sites_only`? (bool, hide objects) |
 | `versions` | List 94 translation version codes with names/categories as JSON. Args: `category`? (string) |
 
 ### `--version` — show program version

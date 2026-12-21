@@ -116,6 +116,8 @@ func TestServe_ToolsList(t *testing.T) {
 	}
 	if len(tools) != 10 {
 		t.Errorf("want 10 tools, got %d", len(tools))
+	if len(tools) != 12 {
+		t.Errorf("want 12 tools, got %d", len(tools))
 	}
 	names := make([]string, len(tools))
 	for i, tt := range tools {
@@ -123,6 +125,7 @@ func TestServe_ToolsList(t *testing.T) {
 		names[i] = m["name"].(string)
 	}
 	want := []string{"verse", "books", "commentary", "words", "search", "dict", "versions", "commentary_search", "topic", "apocrypha"}
+	want := []string{"verse", "books", "commentary", "words", "search", "dict", "versions", "commentary_search", "topic", "apocrypha", "apostolic_fathers", "places"}
 	for _, w := range want {
 		found := false
 		for _, n := range names {
@@ -280,6 +283,8 @@ func TestStreamable_ToolsList(t *testing.T) {
 	tools, _ := res["tools"].([]any)
 	if len(tools) != 10 {
 		t.Errorf("want 10 tools, got %d", len(tools))
+	if len(tools) != 12 {
+		t.Errorf("want 12 tools, got %d", len(tools))
 	}
 }
 
@@ -401,6 +406,8 @@ func TestServeHTTP_ToolsList(t *testing.T) {
 	tools, _ := res["tools"].([]any)
 	if len(tools) != 10 {
 		t.Errorf("want 10 tools, got %d", len(tools))
+	if len(tools) != 12 {
+		t.Errorf("want 12 tools, got %d", len(tools))
 	}
 }
 
@@ -1104,5 +1111,135 @@ func TestServe_ToolsCall_ApocryphaCountOnlyNoDefaultLimit(t *testing.T) {
 	apocryphaToolText(t, server, `{"query":"敬畏","count_only":true}`)
 	if fake.lastSearch.Limit != 0 || !fake.lastSearch.CountOnly {
 		t.Errorf("count_only must omit the default limit, got %+v", fake.lastSearch)
+	}
+}
+
+type fakeAFFetcher struct {
+	lastRead   fhl.QAFQuery
+	lastSearch fhl.SEAFQuery
+}
+
+func (f *fakeAFFetcher) FetchApostolicFathers(_ context.Context, q fhl.QAFQuery) (fhl.QAFResponse, error) {
+	f.lastRead = q
+	return fhl.QAFResponse{
+		Status: "success", RecordCount: 1, Version: "afhuang",
+		Records: []fhl.ApostolicFathersVerse{
+			{English: "1 Clem.", Chinese: "革利免一書", Chapter: 1, Verse: 1, BibleText: "弟兄們"},
+		},
+	}, nil
+}
+
+func (f *fakeAFFetcher) FetchApostolicFathersSearch(_ context.Context, q fhl.SEAFQuery) (fhl.SEAFResponse, error) {
+	f.lastSearch = q
+	return fhl.SEAFResponse{
+		Status: "success", RecordCount: 1,
+		Records: []fhl.SearchRec{
+			{ID: 0, Chinese: "黑馬牧人書", English: "Herm.", Chapter: 0, Verse: 0, BibleText: "導論"},
+		},
+	}, nil
+}
+
+func afToolText(t *testing.T, server *mcp.Server, args string) string {
+	t.Helper()
+	msg := `{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"apostolic_fathers","arguments":` + args + `}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected apostolic_fathers result %v", responses[0])
+	}
+	content := result["content"].([]any)
+	return content[0].(map[string]any)["text"].(string)
+}
+
+func TestServe_ToolsCall_ApostolicFathers(t *testing.T) {
+	fake := &fakeAFFetcher{}
+	server := newTestServer(mcp.Dependencies{ApostolicFathersFetcher: fake, Timeout: 5 * time.Second})
+	text := afToolText(t, server, `{"book":"1 Clem.","chapter":1,"verse":"1"}`)
+	if fake.lastRead.BookID != 201 || !strings.Contains(text, "弟兄們") {
+		t.Errorf("read: query %+v text %q", fake.lastRead, text)
+	}
+	text = afToolText(t, server, `{"query":"敬畏","from_book":"革利免一書","to_book":"革利免二書","limit":2}`)
+	if fake.lastSearch.RangeFrom != 201 || fake.lastSearch.RangeTo != 202 {
+		t.Errorf("search query: %+v", fake.lastSearch)
+	}
+	text = afToolText(t, server, `{"list_books":true}`)
+	for _, want := range []string{`"id": 201`, `"id": 212`, "十二使徒遺訓", `"id": 217`} {
+		if !strings.Contains(text, want) {
+			t.Errorf("list_books missing %q: %q", want, text)
+		}
+	}
+	for _, args := range []string{
+		`{}`,
+		`{"book":"革利免一書","chapter":1,"query":"敬畏"}`,
+		`{"book":"創","chapter":1}`,
+		`{"query":"敬畏","from_book":"革利免一書"}`,
+	} {
+		msg := `{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"apostolic_fathers","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] != true {
+			t.Errorf("args %s: want isError, got %v", args, responses[0])
+		}
+	}
+}
+
+type fakePlacesFetcher struct {
+	last fhl.SObjQuery
+	err  error
+}
+
+func (f *fakePlacesFetcher) FetchPlaces(_ context.Context, q fhl.SObjQuery) (fhl.SObjResponse, error) {
+	f.last = q
+	if f.err != nil {
+		return fhl.SObjResponse{}, f.err
+	}
+	return fhl.SObjResponse{
+		RecordCount: 2,
+		Records: []fhl.PlaceRec{
+			{ID: 101, EName: "Bethlehem", CName: "伯利恆", ObjPath: "31.705,35.202", IsSite: 1, HasCollect: 1},
+			{ID: 103, EName: "bread", CName: "餅", IsSite: 0},
+		},
+	}, nil
+}
+
+func TestServe_ToolsCall_Places(t *testing.T) {
+	fake := &fakePlacesFetcher{}
+	server := newTestServer(mcp.Dependencies{PlacesFetcher: fake, Timeout: 5 * time.Second})
+	// Book as bare number, verse range, sites_only filtering.
+	msg := `{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"places","arguments":{"book":8,"chapter":1,"verse":"1-3","sites_only":true}}}`
+	responses := runMessages(t, server, msg)
+	result, ok := responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected result %v", responses[0])
+	}
+	if fake.last.Book != 8 || fake.last.Chapter != 1 || fake.last.Verse != "1-3" {
+		t.Errorf("unexpected query: %+v", fake.last)
+	}
+	content := result["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, `"record_count": 1`) || !strings.Contains(text, "伯利恆") ||
+		!strings.Contains(text, `"objpath": "31.705,35.202"`) || strings.Contains(text, "餅") {
+		t.Errorf("want sites-only JSON with objpath, got: %q", text)
+	}
+
+	// Book as name string.
+	msg = `{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"places","arguments":{"book":"Ruth","chapter":1,"verse":"2"}}}`
+	responses = runMessages(t, server, msg)
+	result, ok = responses[0]["result"].(map[string]any)
+	if !ok || result["isError"] == true {
+		t.Fatalf("unexpected name-book result %v", responses[0])
+	}
+	if fake.last.Book != 8 || fake.last.Verse != "2" {
+		t.Errorf("name book must resolve to Ruth: %+v", fake.last)
+	}
+
+	for _, args := range []string{`{}`, `{"book":67,"chapter":1}`, `{"book":"路得記","chapter":1}`,
+		`{"book":8}`, `{"book":8,"chapter":1,"verse":"3-1"}`} {
+		msg := `{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"places","arguments":` + args + `}}`
+		responses := runMessages(t, server, msg)
+		result, ok := responses[0]["result"].(map[string]any)
+		if !ok || result["isError"] != true {
+			t.Errorf("args %s: want isError result, got %v", args, responses[0])
+		}
 	}
 }
