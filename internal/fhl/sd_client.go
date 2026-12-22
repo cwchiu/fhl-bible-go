@@ -62,7 +62,7 @@ func (c *DictClient) FetchDict(ctx context.Context, query SDQuery) (SDResponse, 
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return SDResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+		return SDResponse{}, httpStatusError(resp)
 	}
 	// sd.php may return text/html with valid JSON body — tolerate the mismatch.
 	contentTypeErr := requireJSONContentType(resp.Header.Get("Content-Type"))

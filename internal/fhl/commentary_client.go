@@ -62,7 +62,7 @@ func (c *CommentaryClient) FetchCommentary(ctx context.Context, query SCQuery) (
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return SCResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+		return SCResponse{}, httpStatusError(resp)
 	}
 	// sc.php may also return text/html with valid JSON; apply the same
 	// tolerant content-type policy as the qb.php client.
@@ -120,7 +120,7 @@ func (c *CommentaryClient) FetchCommentarySources(ctx context.Context, simplifie
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return SCValidBookResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+		return SCValidBookResponse{}, httpStatusError(resp)
 	}
 	contentTypeErr := requireJSONContentType(resp.Header.Get("Content-Type"))
 

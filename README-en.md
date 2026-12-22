@@ -184,7 +184,7 @@ Fetch original-language word analysis from the FHL `qp.php` API. Each word in th
 
 Search Bible verses via the FHL `se.php` API, by keyword or by Greek/Hebrew Strong's number.
 
-> **Note:** `--limit` affects the reported count: `record_count` is the number of records returned, not the total number of matches. Use `--count-only` for the total.
+> **Note:** `--limit` affects the reported count: `record_count` is the number of records returned, not the total number of matches. Use `--count-only` for the total. For high-frequency terms over 500 matches, `--count-only` still returns the exact total, and `--limit 0` auto-paginates to return all matches (capped at 20000).
 
 ```powershell
 # Keyword search (default version unv, limit 100)
@@ -212,7 +212,7 @@ Search Bible verses via the FHL `se.php` API, by keyword or by Greek/Hebrew Stro
 | `--range` | `all` | `all`, `nt`, or `ot`. Conflicts with `--from-book`/`--to-book`. |
 | `--from-book` | — | First book ID (1–66); must be used with `--to-book`. |
 | `--to-book` | — | Last book ID (1–66); must be used with `--from-book`. |
-| `--limit` | `100` | Maximum records to return (`0` = no limit parameter, API returns all matches). |
+| `--limit` | `100` | Maximum records to return (`0` = auto-paginate and return all matches, capped at 20000). |
 | `--offset` | `0` | Records to skip. |
 | `--count-only` | false | Print only the total number of matches. |
 | `--index-only` | false | Print only verse references, without verse text. |

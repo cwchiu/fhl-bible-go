@@ -55,7 +55,7 @@ func (c *DictKeywordClient) FetchDictKeyword(ctx context.Context, query DictKeyw
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return DictKeywordResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+		return DictKeywordResponse{}, httpStatusError(resp)
 	}
 	body, err := readBounded(resp.Body, c.maxResponseBytes)
 	if err != nil {

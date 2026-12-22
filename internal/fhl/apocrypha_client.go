@@ -124,7 +124,7 @@ func (c *ApocryphaClient) get(ctx context.Context, reqURL *url.URL, name string)
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, nil, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+		return nil, nil, httpStatusError(resp)
 	}
 	contentTypeErr := requireJSONContentType(resp.Header.Get("Content-Type"))
 

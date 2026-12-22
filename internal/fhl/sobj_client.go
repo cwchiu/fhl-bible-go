@@ -62,7 +62,7 @@ func (c *PlacesClient) FetchPlaces(ctx context.Context, query SObjQuery) (SObjRe
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return SObjResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+		return SObjResponse{}, httpStatusError(resp)
 	}
 	// sobj.php may return text/html with a valid JSON body — tolerate the
 	// mismatch and only surface it if decoding also fails.
