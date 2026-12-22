@@ -79,6 +79,50 @@ func (c *ApostolicFathersClient) FetchApostolicFathersSearch(ctx context.Context
 	if err := query.Validate(); err != nil {
 		return SEAFResponse{}, err
 	}
+	if query.Aggregate.Mode() != AggregateNone {
+		return c.fetchApostolicFathersAggregate(ctx, query)
+	}
+	return c.fetchApostolicFathersSearchPage(ctx, query)
+}
+
+// fetchApostolicFathersAggregate pages through all matches index-only
+// and counts them per work or per chapter. Whole-work introductions
+// (chap=0) form their own chapter group.
+func (c *ApostolicFathersClient) fetchApostolicFathersAggregate(ctx context.Context, query SEAFQuery) (SEAFResponse, error) {
+	var records []SearchRec
+	for offset := 0; ; offset += sePageSize {
+		page := query
+		page.Aggregate = AggregateOptions{}
+		page.CountOnly = false
+		page.IndexOnly = true
+		page.Limit = sePageSize
+		page.Offset = offset
+		result, err := c.fetchApostolicFathersSearchPage(ctx, page)
+		if err != nil {
+			return SEAFResponse{}, err
+		}
+		records = append(records, result.Records...)
+		if len(records) > seMaxAllRecords {
+			return SEAFResponse{}, fmt.Errorf(
+				"search matched more than %d records; narrow the query with --from-book/--to-book",
+				seMaxAllRecords)
+		}
+		if len(result.Records) < sePageSize {
+			break
+		}
+	}
+	aggregate, total, truncated := aggregateRecords(records, query.Aggregate, resolveApostolicFathersBook)
+	return SEAFResponse{
+		Status:      "success",
+		RecordCount: total,
+		TotalCount:  total,
+		CountMethod: "distinct_bible_verse",
+		Truncated:   truncated,
+		Aggregate:   aggregate,
+	}, nil
+}
+
+func (c *ApostolicFathersClient) fetchApostolicFathersSearchPage(ctx context.Context, query SEAFQuery) (SEAFResponse, error) {
 	helper := &ApocryphaClient{httpClient: c.httpClient, maxResponseBytes: c.maxResponseBytes}
 	body, contentTypeErr, err := helper.get(ctx, query.urlForEndpoint(c.seafEndpoint), "seaf")
 	if err != nil {

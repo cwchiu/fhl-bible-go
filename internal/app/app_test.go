@@ -554,6 +554,11 @@ func TestRun_SearchUsageErrors(t *testing.T) {
 		{"search", "--query", "愛", "--range", "nt", "--from-book", "40", "--to-book", "66"}, // conflict
 		{"search", "--query", "愛", "--from-book", "66", "--to-book", "40"},                  // reversed
 		{"search", "--query", "愛", "--count-only", "--index-only"},
+		{"search", "--query", "愛", "--count-by-book", "--count-by-chapter"},
+		{"search", "--query", "愛", "--count-by-book", "--count-only"},
+		{"search", "--query", "愛", "--top-books", "3", "--limit", "10"},
+		{"search", "--query", "愛", "--top-chapters", "3", "--offset", "10"},
+		{"search", "--query", "愛", "--top-books", "0"},
 		{"search", "--query", "愛", "--limit", "-1"},
 		{"search", "--query", "愛", "--output", "xml"},
 		{"search", "--query", "愛", "extra"},
@@ -563,6 +568,30 @@ func TestRun_SearchUsageErrors(t *testing.T) {
 		if code != usageExitCode {
 			t.Errorf("args %v: want exit %d, got %d", args, usageExitCode, code)
 		}
+	}
+}
+
+func TestRun_SearchAggregate(t *testing.T) {
+	fake := &fakeSearchFetcher{response: fhl.SEResponse{
+		Status: "success", Orig: "0", Key: "神", RecordCount: 4007, TotalCount: 4007,
+		CountMethod: "distinct_bible_verse",
+		Aggregate: &fhl.SearchAggregate{Mode: "count_by_book", Counts: []fhl.AggregateCount{
+			{BookID: 1, Engs: "Gen", Chinese: "創", Name: "創世記", Count: 204},
+		}},
+	}}
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(),
+		[]string{"search", "--query", "神", "--count-by-book"},
+		&stdout, &stderr, Dependencies{SearchFetcher: fake},
+	)
+	if code != 0 {
+		t.Fatalf("want exit 0, got %d; stderr: %s", code, stderr.String())
+	}
+	if fake.gotQuery.Limit != 0 || !fake.gotQuery.Aggregate.CountByBook {
+		t.Errorf("unexpected aggregate query: %+v", fake.gotQuery)
+	}
+	if !strings.Contains(stdout.String(), "共 4007 筆") || !strings.Contains(stdout.String(), "1. 創世記 (Gen) 204") {
+		t.Errorf("unexpected aggregate output: %q", stdout.String())
 	}
 }
 

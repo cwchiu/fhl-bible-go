@@ -190,23 +190,28 @@ func ValidateQAFResponse(response QAFResponse) error {
 // SEAFQuery contains the supported seaf.php (search Apostolic Fathers)
 // request parameters.
 type SEAFQuery struct {
-	Query      string // search keyword
-	RangeFrom  int    // first work ID 201-217; 0 = search all works
-	RangeTo    int    // last work ID 201-217; must pair with RangeFrom
-	Limit      int    // max records to return; 0 omits the limit parameter
-	Offset     int    // records to skip; 0 omits the offset parameter
-	CountOnly  bool   // return only record_count, no records
-	IndexOnly  bool   // return references without bible_text
-	Simplified bool   // false=traditional (gb=0), true=simplified (gb=1)
+	Query      string           // search keyword
+	RangeFrom  int              // first work ID 201-217; 0 = search all works
+	RangeTo    int              // last work ID 201-217; must pair with RangeFrom
+	Limit      int              // max records to return; 0 omits the limit parameter
+	Offset     int              // records to skip; 0 omits the offset parameter
+	CountOnly  bool             // return only record_count, no records
+	IndexOnly  bool             // return references without bible_text
+	Simplified bool             // false=traditional (gb=0), true=simplified (gb=1)
+	Aggregate  AggregateOptions // aggregate counts instead of records; mutually exclusive with CountOnly/Limit/Offset
 }
 
 // SEAFResponse is the successful response from FHL seaf.php. Records may
 // include whole-work introductions with id/chap/sec all zero. Verse text
 // may contain HTML markup and a leading BOM, which the client strips.
 type SEAFResponse struct {
-	Status      string      `json:"status"`
-	RecordCount int         `json:"record_count"`
-	Records     []SearchRec `json:"record,omitempty"`
+	Status      string           `json:"status"`
+	RecordCount int              `json:"record_count"`
+	TotalCount  int              `json:"total_count,omitempty"`
+	CountMethod string           `json:"count_method,omitempty"`
+	Truncated   bool             `json:"truncated,omitempty"`
+	Aggregate   *SearchAggregate `json:"aggregate,omitempty"`
+	Records     []SearchRec      `json:"record,omitempty"`
 }
 
 // Validate verifies that the query can be safely sent to seaf.php.
@@ -236,6 +241,9 @@ func (q SEAFQuery) Validate() error {
 	}
 	if q.CountOnly && q.IndexOnly {
 		return fmt.Errorf("%w: count-only and index-only are mutually exclusive", ErrInvalidApostolicFathersQuery)
+	}
+	if err := q.Aggregate.validate(ErrInvalidApostolicFathersQuery, q.CountOnly, q.Limit, q.Offset); err != nil {
+		return err
 	}
 	return nil
 }

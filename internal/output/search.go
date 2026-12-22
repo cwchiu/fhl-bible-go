@@ -23,6 +23,9 @@ func RenderSearch(writer io.Writer, format string, query fhl.SEQuery, response f
 }
 
 func renderSearchText(w io.Writer, query fhl.SEQuery, response fhl.SEResponse) error {
+	if response.Aggregate != nil {
+		return renderAggregateText(w, response.TotalCount, response.Aggregate)
+	}
 	if query.CountOnly {
 		_, err := fmt.Fprintf(w, "%d\n", response.RecordCount)
 		return err

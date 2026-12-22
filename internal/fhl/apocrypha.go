@@ -215,15 +215,16 @@ func ValidateQSubResponse(response QSubResponse) error {
 // SESubQuery contains the supported sesub.php (search apocrypha verses)
 // request parameters.
 type SESubQuery struct {
-	Version    string // c1933 (default) or chdc; empty omits the parameter
-	Query      string // search keyword
-	RangeFrom  int    // first apocrypha book ID 101-115; 0 = search all books
-	RangeTo    int    // last apocrypha book ID 101-115; must pair with RangeFrom
-	Limit      int    // max records to return; 0 omits the limit parameter
-	Offset     int    // records to skip; 0 omits the offset parameter
-	CountOnly  bool   // return only record_count, no records
-	IndexOnly  bool   // return references without bible_text
-	Simplified bool   // false=traditional (gb=0), true=simplified (gb=1)
+	Version    string           // c1933 (default) or chdc; empty omits the parameter
+	Query      string           // search keyword
+	RangeFrom  int              // first apocrypha book ID 101-115; 0 = search all books
+	RangeTo    int              // last apocrypha book ID 101-115; must pair with RangeFrom
+	Limit      int              // max records to return; 0 omits the limit parameter
+	Offset     int              // records to skip; 0 omits the offset parameter
+	CountOnly  bool             // return only record_count, no records
+	IndexOnly  bool             // return references without bible_text
+	Simplified bool             // false=traditional (gb=0), true=simplified (gb=1)
+	Aggregate  AggregateOptions // aggregate counts instead of records; mutually exclusive with CountOnly/Limit/Offset
 }
 
 // SESubResponse is the successful response from FHL sesub.php. When
@@ -231,9 +232,13 @@ type SESubQuery struct {
 // carry no bible_text. As with se.php, limit affects record_count: it is
 // the number of records returned, not the total matches.
 type SESubResponse struct {
-	Status      string      `json:"status"`
-	RecordCount int         `json:"record_count"`
-	Records     []SearchRec `json:"record,omitempty"`
+	Status      string           `json:"status"`
+	RecordCount int              `json:"record_count"`
+	TotalCount  int              `json:"total_count,omitempty"`
+	CountMethod string           `json:"count_method,omitempty"`
+	Truncated   bool             `json:"truncated,omitempty"`
+	Aggregate   *SearchAggregate `json:"aggregate,omitempty"`
+	Records     []SearchRec      `json:"record,omitempty"`
 }
 
 // Validate verifies that the query can be safely sent to sesub.php.
@@ -266,6 +271,9 @@ func (q SESubQuery) Validate() error {
 	}
 	if q.CountOnly && q.IndexOnly {
 		return fmt.Errorf("%w: count-only and index-only are mutually exclusive", ErrInvalidApocryphaQuery)
+	}
+	if err := q.Aggregate.validate(ErrInvalidApocryphaQuery, q.CountOnly, q.Limit, q.Offset); err != nil {
+		return err
 	}
 	return nil
 }

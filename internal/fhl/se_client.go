@@ -59,6 +59,9 @@ func (c *SearchClient) FetchSearch(ctx context.Context, query SEQuery) (SERespon
 	if err := query.Validate(); err != nil {
 		return SEResponse{}, err
 	}
+	if query.Aggregate.Mode() != AggregateNone {
+		return c.fetchSearchAggregate(ctx, query)
+	}
 	if query.CountOnly {
 		countQuery := query
 		countQuery.Limit = 0
@@ -99,6 +102,49 @@ func (c *SearchClient) FetchSearch(ctx context.Context, query SEQuery) (SERespon
 	result.HasMore = query.Offset+len(result.Records) < result.TotalCount
 	result.Truncated = result.HasMore
 	return result, nil
+}
+
+// fetchSearchAggregate pages through all matches index-only and counts
+// them per book or per chapter, returning a small aggregate response
+// instead of every matching verse.
+func (c *SearchClient) fetchSearchAggregate(ctx context.Context, query SEQuery) (SEResponse, error) {
+	var records []SearchRec
+	var first SEResponse
+	for offset := 0; ; offset += sePageSize {
+		page := query
+		page.Aggregate = AggregateOptions{}
+		page.CountOnly = false
+		page.IndexOnly = true
+		page.Limit = sePageSize
+		page.Offset = offset
+		result, err := c.fetchSearchPage(ctx, page)
+		if err != nil {
+			return SEResponse{}, err
+		}
+		if offset == 0 {
+			first = result
+		}
+		records = append(records, result.Records...)
+		if len(records) > seMaxAllRecords {
+			return SEResponse{}, fmt.Errorf(
+				"search matched more than %d records; narrow the query with --range or --from-book/--to-book",
+				seMaxAllRecords)
+		}
+		if len(result.Records) < sePageSize {
+			break
+		}
+	}
+	aggregate, total, truncated := aggregateRecords(records, query.Aggregate, resolveCanonicalBook)
+	return SEResponse{
+		Status:      "success",
+		Orig:        first.Orig,
+		Key:         first.Key,
+		RecordCount: total,
+		TotalCount:  total,
+		Truncated:   truncated,
+		CountMethod: "distinct_bible_verse",
+		Aggregate:   aggregate,
+	}, nil
 }
 
 // fetchSearchTotal returns the exact match count via a count-only request

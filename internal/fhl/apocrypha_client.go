@@ -83,6 +83,49 @@ func (c *ApocryphaClient) FetchApocryphaSearch(ctx context.Context, query SESubQ
 	if err := query.Validate(); err != nil {
 		return SESubResponse{}, err
 	}
+	if query.Aggregate.Mode() != AggregateNone {
+		return c.fetchApocryphaAggregate(ctx, query)
+	}
+	return c.fetchApocryphaSearchPage(ctx, query)
+}
+
+// fetchApocryphaAggregate pages through all matches index-only and
+// counts them per book or per chapter.
+func (c *ApocryphaClient) fetchApocryphaAggregate(ctx context.Context, query SESubQuery) (SESubResponse, error) {
+	var records []SearchRec
+	for offset := 0; ; offset += sePageSize {
+		page := query
+		page.Aggregate = AggregateOptions{}
+		page.CountOnly = false
+		page.IndexOnly = true
+		page.Limit = sePageSize
+		page.Offset = offset
+		result, err := c.fetchApocryphaSearchPage(ctx, page)
+		if err != nil {
+			return SESubResponse{}, err
+		}
+		records = append(records, result.Records...)
+		if len(records) > seMaxAllRecords {
+			return SESubResponse{}, fmt.Errorf(
+				"search matched more than %d records; narrow the query with --from-book/--to-book",
+				seMaxAllRecords)
+		}
+		if len(result.Records) < sePageSize {
+			break
+		}
+	}
+	aggregate, total, truncated := aggregateRecords(records, query.Aggregate, resolveApocryphaBook)
+	return SESubResponse{
+		Status:      "success",
+		RecordCount: total,
+		TotalCount:  total,
+		CountMethod: "distinct_bible_verse",
+		Truncated:   truncated,
+		Aggregate:   aggregate,
+	}, nil
+}
+
+func (c *ApocryphaClient) fetchApocryphaSearchPage(ctx context.Context, query SESubQuery) (SESubResponse, error) {
 	body, contentTypeErr, err := c.get(ctx, query.urlForEndpoint(c.sesubEndpoint), "sesub")
 	if err != nil {
 		return SESubResponse{}, err

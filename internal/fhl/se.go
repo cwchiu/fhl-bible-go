@@ -26,17 +26,18 @@ const (
 
 // SEQuery contains the supported se.php request parameters.
 type SEQuery struct {
-	Version    string // translation code; empty uses the API default (unv)
-	Orig       int    // SearchKeyword, SearchGreek, or SearchHebrew
-	Query      string // keyword, or a positive Strong's number when Orig != 0
-	Range      int    // SearchRangeAll, NT, OT, or Books
-	RangeFrom  int    // first book ID 1-66; only for SearchRangeBooks
-	RangeTo    int    // last book ID 1-66; only for SearchRangeBooks
-	Limit      int    // max records to return; 0 returns all matches (client paginates)
-	Offset     int    // records to skip; 0 omits the offset parameter
-	Simplified bool   // false=traditional (gb=0), true=simplified (gb=1)
-	CountOnly  bool   // return only record_count, no records
-	IndexOnly  bool   // return references without bible_text
+	Version    string           // translation code; empty uses the API default (unv)
+	Orig       int              // SearchKeyword, SearchGreek, or SearchHebrew
+	Query      string           // keyword, or a positive Strong's number when Orig != 0
+	Range      int              // SearchRangeAll, NT, OT, or Books
+	RangeFrom  int              // first book ID 1-66; only for SearchRangeBooks
+	RangeTo    int              // last book ID 1-66; only for SearchRangeBooks
+	Limit      int              // max records to return; 0 returns all matches (client paginates)
+	Offset     int              // records to skip; 0 omits the offset parameter
+	Simplified bool             // false=traditional (gb=0), true=simplified (gb=1)
+	CountOnly  bool             // return only record_count, no records
+	IndexOnly  bool             // return references without bible_text
+	Aggregate  AggregateOptions // aggregate counts instead of records; mutually exclusive with CountOnly/Limit/Offset
 }
 
 // SEResponse is the documented successful response from FHL se.php, plus
@@ -47,17 +48,18 @@ type SEQuery struct {
 // in this page, while total_count is the exact number of matching verses
 // (one record per distinct verse, in canonical order).
 type SEResponse struct {
-	Status      string      `json:"status"`
-	Orig        string      `json:"orig"`
-	Key         string      `json:"key"`
-	RecordCount int         `json:"record_count"`
-	TotalCount  int         `json:"total_count"`
-	Offset      int         `json:"offset"`
-	Limit       int         `json:"limit"`
-	HasMore     bool        `json:"has_more"`
-	Truncated   bool        `json:"truncated"`
-	CountMethod string      `json:"count_method,omitempty"`
-	Records     []SearchRec `json:"record,omitempty"`
+	Status      string           `json:"status"`
+	Orig        string           `json:"orig"`
+	Key         string           `json:"key"`
+	RecordCount int              `json:"record_count"`
+	TotalCount  int              `json:"total_count"`
+	Offset      int              `json:"offset"`
+	Limit       int              `json:"limit"`
+	HasMore     bool             `json:"has_more"`
+	Truncated   bool             `json:"truncated"`
+	CountMethod string           `json:"count_method,omitempty"`
+	Aggregate   *SearchAggregate `json:"aggregate,omitempty"`
+	Records     []SearchRec      `json:"record,omitempty"`
 }
 
 // SearchRec is one search result from an se.php response. There is no bid
@@ -111,6 +113,9 @@ func (q SEQuery) Validate() error {
 	}
 	if q.CountOnly && q.IndexOnly {
 		return fmt.Errorf("%w: count-only and index-only are mutually exclusive", ErrInvalidSearchQuery)
+	}
+	if err := q.Aggregate.validate(ErrInvalidSearchQuery, q.CountOnly, q.Limit, q.Offset); err != nil {
+		return err
 	}
 	return nil
 }

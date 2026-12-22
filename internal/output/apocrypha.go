@@ -77,6 +77,9 @@ func RenderApocryphaSearch(writer io.Writer, format string, query fhl.SESubQuery
 }
 
 func renderApocryphaSearchText(w io.Writer, query fhl.SESubQuery, response fhl.SESubResponse) error {
+	if response.Aggregate != nil {
+		return renderAggregateText(w, response.TotalCount, response.Aggregate)
+	}
 	if query.CountOnly {
 		_, err := fmt.Fprintf(w, "%d\n", response.RecordCount)
 		return err
