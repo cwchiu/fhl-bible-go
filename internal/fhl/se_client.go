@@ -41,11 +41,77 @@ func NewSearchClient(httpClient *http.Client) *SearchClient {
 	}
 }
 
+const (
+	// sePageSize is the largest page se.php returns in one request; larger
+	// result sets fail upstream with "record count > 500".
+	sePageSize = 500
+	// seMaxAllRecords caps limit=0 auto-pagination as a safety bound.
+	seMaxAllRecords = 20000
+)
+
 // FetchSearch retrieves, decodes, and validates an se.php response.
+// Count-only queries ignore Limit/Offset so the total is never truncated.
+// Limit=0 returns all matches by paging upstream in sePageSize batches.
 func (c *SearchClient) FetchSearch(ctx context.Context, query SEQuery) (SEResponse, error) {
 	if err := query.Validate(); err != nil {
 		return SEResponse{}, err
 	}
+	if query.CountOnly {
+		query.Limit = 0
+		query.Offset = 0
+		result, err := c.fetchSearchPage(ctx, query)
+		if err != nil {
+			return SEResponse{}, err
+		}
+		result.Status = "success"
+		return result, nil
+	}
+	if query.Limit == 0 {
+		return c.fetchSearchAll(ctx, query)
+	}
+	return c.fetchSearchPage(ctx, query)
+}
+
+func (c *SearchClient) fetchSearchAll(ctx context.Context, query SEQuery) (SEResponse, error) {
+	var combined SEResponse
+	seen := make(map[string]struct{})
+	offset := query.Offset
+	for {
+		page := query
+		page.Limit = sePageSize
+		page.Offset = offset
+		result, err := c.fetchSearchPage(ctx, page)
+		if err != nil {
+			return SEResponse{}, err
+		}
+		if offset == query.Offset {
+			combined = result
+			combined.Records = nil
+		}
+		for _, rec := range result.Records {
+			key := fmt.Sprintf("%d|%s|%d|%d", rec.ID, rec.English, rec.Chapter, rec.Verse)
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			combined.Records = append(combined.Records, rec)
+			if len(combined.Records) > seMaxAllRecords {
+				return SEResponse{}, fmt.Errorf(
+					"search matched more than %d records; narrow the query with --limit, --range, or --from-book/--to-book",
+					seMaxAllRecords)
+			}
+		}
+		if len(result.Records) < sePageSize {
+			break
+		}
+		offset += sePageSize
+	}
+	combined.Status = "success"
+	combined.RecordCount = len(combined.Records)
+	return combined, nil
+}
+
+func (c *SearchClient) fetchSearchPage(ctx context.Context, query SEQuery) (SEResponse, error) {
 
 	reqURL := query.urlForEndpoint(c.endpoint)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL.String(), nil)
@@ -62,7 +128,7 @@ func (c *SearchClient) FetchSearch(ctx context.Context, query SEQuery) (SERespon
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return SEResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+		return SEResponse{}, httpStatusError(resp)
 	}
 	// se.php may return text/html with valid JSON body — tolerate the mismatch.
 	contentTypeErr := requireJSONContentType(resp.Header.Get("Content-Type"))

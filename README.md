@@ -184,7 +184,7 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 
 透過 FHL `se.php` API 搜尋聖經經文，可用關鍵字，或用希臘文／希伯來文 Strong's number（原文編號）。
 
-> **注意：** `--limit` 會影響回報的數量：`record_count` 是回傳的記錄數，而非符合的總數。總數請用 `--count-only` 查詢。
+> **注意：** `--limit` 會影響回報的數量：`record_count` 是回傳的記錄數，而非符合的總數。總數請用 `--count-only` 查詢。高頻詞（如「神」「耶和華」）超過 500 筆時，`--count-only` 仍回傳精確總數；`--limit 0` 會自動分頁取回全部（上限 20000 筆）。
 
 ```powershell
 # 關鍵字搜尋（預設譯本 unv，limit 100）
@@ -212,7 +212,7 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 | `--range` | `all` | `all`、`nt` 或 `ot`。與 `--from-book`／`--to-book` 衝突。 |
 | `--from-book` | — | 起始書卷 ID（1–66）；必須與 `--to-book` 一起使用。 |
 | `--to-book` | — | 結束書卷 ID（1–66）；必須與 `--from-book` 一起使用。 |
-| `--limit` | `100` | 最多回傳的記錄數（`0` = 不傳 limit 參數，API 回傳所有符合的結果）。 |
+| `--limit` | `100` | 最多回傳的記錄數（`0` = 自動分頁取回所有符合的結果，上限 20000 筆）。 |
 | `--offset` | `0` | 要略過的記錄數。 |
 | `--count-only` | false | 僅印出符合的總數。 |
 | `--index-only` | false | 僅印出經文參照，不附經文內文。 |

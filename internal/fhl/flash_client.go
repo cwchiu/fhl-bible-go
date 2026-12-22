@@ -57,7 +57,7 @@ func (c *DictTopClient) FetchDictTop(ctx context.Context, query DictTopQuery) (D
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return DictTopResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+		return DictTopResponse{}, httpStatusError(resp)
 	}
 	body, err := readBounded(resp.Body, c.maxResponseBytes)
 	if err != nil {

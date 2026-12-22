@@ -64,7 +64,7 @@ func (c *CommentarySearchClient) FetchCommentarySearch(ctx context.Context, quer
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return SSCResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+		return SSCResponse{}, httpStatusError(resp)
 	}
 	// ssc.php may return text/html with valid JSON body — tolerate the mismatch.
 	contentTypeErr := requireJSONContentType(resp.Header.Get("Content-Type"))

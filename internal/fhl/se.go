@@ -32,7 +32,7 @@ type SEQuery struct {
 	Range      int    // SearchRangeAll, NT, OT, or Books
 	RangeFrom  int    // first book ID 1-66; only for SearchRangeBooks
 	RangeTo    int    // last book ID 1-66; only for SearchRangeBooks
-	Limit      int    // max records to return; 0 omits the limit parameter
+	Limit      int    // max records to return; 0 returns all matches (client paginates)
 	Offset     int    // records to skip; 0 omits the offset parameter
 	Simplified bool   // false=traditional (gb=0), true=simplified (gb=1)
 	CountOnly  bool   // return only record_count, no records
@@ -154,7 +154,13 @@ func (q SEQuery) urlForEndpoint(endpoint *url.URL) *url.URL {
 // matches and no records are returned; otherwise record_count must equal the
 // number of records returned.
 func ValidateSEResponse(response SEResponse, query SEQuery) error {
-	if response.Status != "success" {
+	// se.php count-only queries matching more than 500 verses return
+	// status "Fail: record count > 500" but still carry the exact total in
+	// record_count; that is a usable count, not an error.
+	countOverflow := query.CountOnly && len(response.Records) == 0 &&
+		response.RecordCount > 500 &&
+		strings.Contains(response.Status, "record count > 500")
+	if response.Status != "success" && !countOverflow {
 		return fmt.Errorf("%w: got %q", ErrAPIStatus, response.Status)
 	}
 	if response.RecordCount < 0 {

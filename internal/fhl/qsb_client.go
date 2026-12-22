@@ -65,7 +65,7 @@ func (c *ReferenceClient) FetchReference(ctx context.Context, query QSBQuery) (Q
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return QSBResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+		return QSBResponse{}, httpStatusError(resp)
 	}
 	contentTypeErr := requireJSONContentType(resp.Header.Get("Content-Type"))
 

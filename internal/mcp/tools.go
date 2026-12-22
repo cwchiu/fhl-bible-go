@@ -119,7 +119,7 @@ func (ts *toolSet) list() []tool {
 		},
 		{
 			Name:        "search",
-			Description: "Search Bible verses by keyword or Strong's number via FHL se.php. Returns JSON with record_count and matching verses. Note: limit affects record_count (records returned, not total matches); use count_only for the total.",
+			Description: "Search Bible verses by keyword or Strong's number via FHL se.php. Returns JSON with record_count and matching verses. Note: limit affects record_count (records returned, not total matches); use count_only for the exact total (works over 500 matches); limit=0 auto-paginates all matches (cap 20000).",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -129,7 +129,7 @@ func (ts *toolSet) list() []tool {
 					"range":      map[string]any{"type": "string", "description": "Search range (default all); conflicts with from_book/to_book", "enum": []string{"all", "nt", "ot"}},
 					"from_book":  map[string]any{"type": "integer", "description": "First book ID 1-66 (must be used with to_book)"},
 					"to_book":    map[string]any{"type": "integer", "description": "Last book ID 1-66 (must be used with from_book)"},
-					"limit":      map[string]any{"type": "integer", "description": "Maximum records to return (default 100; 0 = no limit parameter)"},
+					"limit":      map[string]any{"type": "integer", "description": "Maximum records to return (default 100; 0 = all matches via auto-pagination, cap 20000)"},
 					"offset":     map[string]any{"type": "integer", "description": "Records to skip (default 0)"},
 					"count_only": map[string]any{"type": "boolean", "description": "Return only the total match count"},
 					"index_only": map[string]any{"type": "boolean", "description": "Return references without verse text"},

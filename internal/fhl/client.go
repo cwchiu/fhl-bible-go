@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 const (
@@ -75,7 +76,7 @@ func (c *Client) Fetch(ctx context.Context, query QBQuery) (QBResponse, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return QBResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+		return QBResponse{}, httpStatusError(resp)
 	}
 	// Some FHL versions (e.g. ncv) return Content-Type: text/html even though
 	// the body is valid JSON. Record the mismatch but still attempt decoding;
@@ -134,4 +135,38 @@ func decodeQBResponse(body []byte) (QBResponse, error) {
 		return QBResponse{}, fmt.Errorf("%w: trailing response data: %w", ErrInvalidJSON, err)
 	}
 	return result, nil
+}
+
+// httpStatusError builds an error for a non-2xx response, preserving the
+// status code. HTTP 429 is spelled out with the Retry-After wait (when the
+// upstream or gateway provides it) so callers and models wait instead of
+// treating rate limiting as an empty result.
+func httpStatusError(resp *http.Response) error {
+	if resp.StatusCode == http.StatusTooManyRequests {
+		if wait := retryAfterWait(resp.Header.Get("Retry-After")); wait != "" {
+			return fmt.Errorf("%w: HTTP 429 Too Many Requests (rate limited; retry after %s)",
+				ErrUnexpectedStatus, wait)
+		}
+		return fmt.Errorf("%w: HTTP 429 Too Many Requests (rate limited; wait before retrying)",
+			ErrUnexpectedStatus)
+	}
+	return fmt.Errorf("%w: HTTP %s", ErrUnexpectedStatus, resp.Status)
+}
+
+func retryAfterWait(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	if seconds, err := time.ParseDuration(value + "s"); err == nil && seconds >= 0 {
+		return seconds.String()
+	}
+	if when, err := http.ParseTime(value); err == nil {
+		wait := time.Until(when).Round(time.Second)
+		if wait < 0 {
+			wait = 0
+		}
+		return wait.String()
+	}
+	return ""
 }

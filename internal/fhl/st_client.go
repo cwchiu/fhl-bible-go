@@ -66,7 +66,7 @@ func (c *TopicClient) FetchTopic(ctx context.Context, query STQuery) (STResponse
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return STResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+		return STResponse{}, httpStatusError(resp)
 	}
 	// st.php may return text/html with valid JSON body — tolerate the mismatch.
 	contentTypeErr := requireJSONContentType(resp.Header.Get("Content-Type"))

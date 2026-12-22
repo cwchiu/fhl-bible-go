@@ -62,7 +62,7 @@ func (c *WordAnalysisClient) FetchWordAnalysis(ctx context.Context, query QPQuer
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return QPResponse{}, fmt.Errorf("%w: %s", ErrUnexpectedStatus, resp.Status)
+		return QPResponse{}, httpStatusError(resp)
 	}
 	// qp.php may return text/html with valid JSON body — tolerate the mismatch.
 	contentTypeErr := requireJSONContentType(resp.Header.Get("Content-Type"))
