@@ -45,6 +45,9 @@ func TestSearchClient_FetchSearch_Success(t *testing.T) {
 	if got.Records[0].English != "Matt" || got.Records[0].Verse != 17 {
 		t.Errorf("unexpected first record: %+v", got.Records[0])
 	}
+	if got.TotalCount != 2 || got.Offset != 0 || got.Limit != 100 || got.HasMore || got.Truncated {
+		t.Errorf("unexpected metadata: %+v", got)
+	}
 	if gotQuery.Get("q") != "愛" || gotQuery.Get("VERSION") != "unv" || gotQuery.Get("limit") != "100" {
 		t.Errorf("unexpected request params: %v", gotQuery)
 	}
@@ -66,6 +69,9 @@ func TestSearchClient_FetchSearch_CountOnly(t *testing.T) {
 	}
 	if got.RecordCount != 1234 || len(got.Records) != 0 {
 		t.Errorf("want count 1234 and no records, got %+v", got)
+	}
+	if got.TotalCount != 1234 || got.CountMethod != "distinct_bible_verse" || got.HasMore || got.Truncated {
+		t.Errorf("unexpected count-only metadata: %+v", got)
 	}
 }
 
@@ -140,6 +146,9 @@ func TestSearchClient_FetchSearch_CountOnlyOverflow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchSearch error: %v", err)
 	}
+	if got.TotalCount != 4007 || got.CountMethod != "distinct_bible_verse" || got.Truncated {
+		t.Errorf("unexpected overflow metadata: %+v", got)
+	}
 	if got.RecordCount != 4007 || got.Status != "success" {
 		t.Errorf("want total 4007 success, got %+v", got)
 	}
@@ -164,6 +173,11 @@ func TestSearchClient_FetchSearch_LimitZeroPaginatesAndDedupes(t *testing.T) {
 	}
 	var offsets []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("count_only") == "1" {
+			w.Header().Set("Content-Type", "application/json")
+			w.Write([]byte(`{"status":"success","orig":"0","key":"神","record_count":502}`))
+			return
+		}
 		offsets = append(offsets, r.URL.Query().Get("offset"))
 		if r.URL.Query().Get("limit") != "500" {
 			t.Errorf("want page limit 500, got %v", r.URL.Query())
@@ -192,6 +206,9 @@ func TestSearchClient_FetchSearch_LimitZeroPaginatesAndDedupes(t *testing.T) {
 	}
 	if len(offsets) != 2 {
 		t.Errorf("want 2 pages, got offsets %v", offsets)
+	}
+	if got.TotalCount != 502 || got.Limit != 0 || got.HasMore || got.Truncated {
+		t.Errorf("unexpected limit=0 metadata: %+v", got)
 	}
 }
 
@@ -223,5 +240,64 @@ func TestSearchClient_FetchSearch_RateLimited(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q missing %q", err, want)
 		}
+	}
+}
+
+func TestSearchClient_FetchSearch_BoundedPageMetadata(t *testing.T) {
+	page := func(start, n int) string {
+		body := `{"status":"success","orig":"0","key":"神","record_count":` + itoa(n) + `,"record":[`
+		for i := 0; i < n; i++ {
+			if i > 0 {
+				body += ","
+			}
+			id := start + i
+			body += `{"id":` + itoa(id) + `,"chineses":"創","engs":"Gen","chap":1,"sec":` +
+				itoa(id) + `,"bible_text":"經文"}`
+		}
+		return body + `]}`
+	}
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("count_only") == "1" {
+			w.Write([]byte(`{"status":"Fail: record count > 500","record_count":4007,"orig":"0","key":"神"}`))
+			return
+		}
+		switch r.URL.Query().Get("offset") {
+		case "", "0":
+			w.Write([]byte(page(1, 500)))
+		case "4000":
+			w.Write([]byte(page(4001, 7)))
+		default:
+			t.Errorf("unexpected offset %q", r.URL.Query().Get("offset"))
+			w.Write([]byte(page(1, 0)))
+		}
+	}))
+	defer server.Close()
+
+	client := searchClientForTest(server)
+	got, err := client.FetchSearch(context.Background(),
+		SEQuery{Version: "unv", Query: "神", Limit: 500, Offset: 0})
+	if err != nil {
+		t.Fatalf("FetchSearch error: %v", err)
+	}
+	if got.TotalCount != 4007 || got.Offset != 0 || got.Limit != 500 || !got.HasMore || !got.Truncated {
+		t.Errorf("unexpected first-page metadata: %+v", got)
+	}
+	if requests != 2 {
+		t.Errorf("full page should cost one extra count request, got %d requests", requests)
+	}
+
+	got, err = client.FetchSearch(context.Background(),
+		SEQuery{Version: "unv", Query: "神", Limit: 500, Offset: 4000})
+	if err != nil {
+		t.Fatalf("FetchSearch error: %v", err)
+	}
+	if got.TotalCount != 4007 || got.Offset != 4000 || got.HasMore || got.Truncated {
+		t.Errorf("unexpected last-page metadata: %+v", got)
+	}
+	if requests != 3 {
+		t.Errorf("short last page should not need a count request, got %d requests", requests)
 	}
 }

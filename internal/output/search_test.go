@@ -12,7 +12,7 @@ import (
 
 func searchResponse() fhl.SEResponse {
 	return fhl.SEResponse{
-		Status: "success", Orig: "0", Key: "愛", RecordCount: 2,
+		Status: "success", Orig: "0", Key: "愛", RecordCount: 2, TotalCount: 5, Offset: 2, Limit: 2, HasMore: true, Truncated: true,
 		Records: []fhl.SearchRec{
 			{ID: 23210, Chinese: "太", English: "Matt", Chapter: 3, Verse: 17, BibleText: "這是我的愛子"},
 			{ID: 23211, Chinese: "太", English: "Matt", Chapter: 3, Verse: 18, BibleText: "測試\n經文"},
@@ -26,7 +26,7 @@ func TestRenderSearch_Text(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderSearch error: %v", err)
 	}
-	want := "共 2 筆\n太 3:17 這是我的愛子\n太 3:18 測試 經文\n"
+	want := "共 5 筆，顯示 3–4\n太 3:17 這是我的愛子\n太 3:18 測試 經文\n"
 	if buf.String() != want {
 		t.Errorf("got %q, want %q", buf.String(), want)
 	}
@@ -50,7 +50,7 @@ func TestRenderSearch_IndexOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenderSearch error: %v", err)
 	}
-	want := "共 2 筆\n太 3:17\n太 3:18\n"
+	want := "共 5 筆，顯示 3–4\n太 3:17\n太 3:18\n"
 	if buf.String() != want {
 		t.Errorf("got %q, want %q", buf.String(), want)
 	}
@@ -66,7 +66,7 @@ func TestRenderSearch_JSON(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &decoded); err != nil {
 		t.Fatalf("output is not valid JSON: %v", err)
 	}
-	if decoded.RecordCount != 2 || len(decoded.Records) != 2 {
+	if decoded.RecordCount != 2 || len(decoded.Records) != 2 || decoded.TotalCount != 5 || decoded.Offset != 2 || decoded.Limit != 2 || !decoded.HasMore || !decoded.Truncated {
 		t.Errorf("unexpected decoded response: %+v", decoded)
 	}
 	if !strings.Contains(buf.String(), "這是我的愛子") {

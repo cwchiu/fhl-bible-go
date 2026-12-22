@@ -39,16 +39,24 @@ type SEQuery struct {
 	IndexOnly  bool   // return references without bible_text
 }
 
-// SEResponse is the documented successful response from FHL se.php.
-// Orig is echoed as a string. When count_only=1 the record field is absent;
-// when index_only=1 records carry no bible_text. Note that limit affects
-// record_count: it is the number of records returned, not the total matches
-// (use CountOnly for the total).
+// SEResponse is the documented successful response from FHL se.php, plus
+// pagination metadata filled in by SearchClient (upstream does not send
+// those fields). Orig is echoed as a string. When count_only=1 the record
+// field is absent; when index_only=1 records carry no bible_text. Note
+// that limit affects record_count: it is the number of records returned
+// in this page, while total_count is the exact number of matching verses
+// (one record per distinct verse, in canonical order).
 type SEResponse struct {
 	Status      string      `json:"status"`
 	Orig        string      `json:"orig"`
 	Key         string      `json:"key"`
 	RecordCount int         `json:"record_count"`
+	TotalCount  int         `json:"total_count"`
+	Offset      int         `json:"offset"`
+	Limit       int         `json:"limit"`
+	HasMore     bool        `json:"has_more"`
+	Truncated   bool        `json:"truncated"`
+	CountMethod string      `json:"count_method,omitempty"`
 	Records     []SearchRec `json:"record,omitempty"`
 }
 

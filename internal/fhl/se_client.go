@@ -49,32 +49,77 @@ const (
 	seMaxAllRecords = 20000
 )
 
-// FetchSearch retrieves, decodes, and validates an se.php response.
-// Count-only queries ignore Limit/Offset so the total is never truncated.
-// Limit=0 returns all matches by paging upstream in sePageSize batches.
+// FetchSearch retrieves, decodes, and validates an se.php response, and
+// fills the pagination metadata (total_count/offset/limit/has_more/
+// truncated). Count-only queries ignore Limit/Offset so the total is
+// never truncated. Limit=0 returns all matches by paging upstream in
+// sePageSize batches. A bounded page that may not be the last one costs
+// one extra count-only upstream request to learn the exact total.
 func (c *SearchClient) FetchSearch(ctx context.Context, query SEQuery) (SEResponse, error) {
 	if err := query.Validate(); err != nil {
 		return SEResponse{}, err
 	}
 	if query.CountOnly {
-		query.Limit = 0
-		query.Offset = 0
-		result, err := c.fetchSearchPage(ctx, query)
+		countQuery := query
+		countQuery.Limit = 0
+		countQuery.Offset = 0
+		result, err := c.fetchSearchPage(ctx, countQuery)
 		if err != nil {
 			return SEResponse{}, err
 		}
 		result.Status = "success"
+		result.TotalCount = result.RecordCount
+		result.Offset = 0
+		result.Limit = 0
+		result.HasMore = false
+		result.Truncated = false
+		result.CountMethod = "distinct_bible_verse"
 		return result, nil
 	}
 	if query.Limit == 0 {
 		return c.fetchSearchAll(ctx, query)
 	}
-	return c.fetchSearchPage(ctx, query)
+	result, err := c.fetchSearchPage(ctx, query)
+	if err != nil {
+		return SEResponse{}, err
+	}
+	result.Offset = query.Offset
+	result.Limit = query.Limit
+	// A short non-empty page (or an empty first page) is provably the
+	// last one, so the total is known without another request.
+	if len(result.Records) < query.Limit && (len(result.Records) > 0 || query.Offset == 0) {
+		result.TotalCount = query.Offset + len(result.Records)
+	} else {
+		total, err := c.fetchSearchTotal(ctx, query)
+		if err != nil {
+			return SEResponse{}, err
+		}
+		result.TotalCount = total
+	}
+	result.HasMore = query.Offset+len(result.Records) < result.TotalCount
+	result.Truncated = result.HasMore
+	return result, nil
+}
+
+// fetchSearchTotal returns the exact match count via a count-only request
+// with the same search parameters.
+func (c *SearchClient) fetchSearchTotal(ctx context.Context, query SEQuery) (int, error) {
+	countQuery := query
+	countQuery.CountOnly = true
+	countQuery.IndexOnly = false
+	countQuery.Limit = 0
+	countQuery.Offset = 0
+	result, err := c.fetchSearchPage(ctx, countQuery)
+	if err != nil {
+		return 0, fmt.Errorf("fetch search total count: %w", err)
+	}
+	return result.RecordCount, nil
 }
 
 func (c *SearchClient) fetchSearchAll(ctx context.Context, query SEQuery) (SEResponse, error) {
 	var combined SEResponse
 	seen := make(map[string]struct{})
+	duplicates := 0
 	offset := query.Offset
 	for {
 		page := query
@@ -91,6 +136,7 @@ func (c *SearchClient) fetchSearchAll(ctx context.Context, query SEQuery) (SERes
 		for _, rec := range result.Records {
 			key := fmt.Sprintf("%d|%s|%d|%d", rec.ID, rec.English, rec.Chapter, rec.Verse)
 			if _, dup := seen[key]; dup {
+				duplicates++
 				continue
 			}
 			seen[key] = struct{}{}
@@ -108,6 +154,21 @@ func (c *SearchClient) fetchSearchAll(ctx context.Context, query SEQuery) (SERes
 	}
 	combined.Status = "success"
 	combined.RecordCount = len(combined.Records)
+	combined.Offset = query.Offset
+	combined.Limit = 0
+	// Paging ran to the end, so nothing is truncated. Without duplicate
+	// records the total is exact; otherwise ask upstream for it.
+	if duplicates == 0 {
+		combined.TotalCount = query.Offset + len(combined.Records)
+	} else {
+		total, err := c.fetchSearchTotal(ctx, query)
+		if err != nil {
+			return SEResponse{}, err
+		}
+		combined.TotalCount = total
+	}
+	combined.HasMore = false
+	combined.Truncated = false
 	return combined, nil
 }
 
