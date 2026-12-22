@@ -119,21 +119,25 @@ func (ts *toolSet) list() []tool {
 		},
 		{
 			Name:        "search",
-			Description: "Search Bible verses by keyword or Strong's number via FHL se.php. Returns JSON with record_count (records in this page), total_count (exact total matches), offset, limit, has_more, truncated, and matching verses. Pagination contract: limit defaults to 100; limit=0 returns all matches via auto-pagination (cap 20000); offset is 0-based; records are in stable canonical (book/chapter/verse) order, one record per distinct verse (deduplicated). count_only returns only the exact total_count with count_method=distinct_bible_verse and truncated=false, and works over 500 matches. A bounded page that may not be the last costs one extra upstream count request.",
+			Description: "Search Bible verses by keyword or Strong's number via FHL se.php. Returns JSON with record_count (records in this page), total_count (exact total matches), offset, limit, has_more, truncated, and matching verses. Pagination contract: limit defaults to 100; limit=0 returns all matches via auto-pagination (cap 20000); offset is 0-based; records are in stable canonical (book/chapter/verse) order, one record per distinct verse (deduplicated). count_only returns only the exact total_count with count_method=distinct_bible_verse and truncated=false, and works over 500 matches. A bounded page that may not be the last costs one extra upstream count request. Aggregate modes (count_by_book, count_by_chapter, top_books, top_chapters; mutually exclusive, no count_only/limit/offset) return per-book/per-chapter match counts with total_count instead of verses — use them for ranking questions instead of fetching every matching verse.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"query":      map[string]any{"type": "string", "description": "Search keyword, or a positive Strong's number when orig is greek/hebrew (required)"},
-					"orig":       map[string]any{"type": "string", "description": "Search mode (default keyword)", "enum": []string{"keyword", "greek", "hebrew"}},
-					"version":    versionSchema(),
-					"range":      map[string]any{"type": "string", "description": "Search range (default all); conflicts with from_book/to_book", "enum": []string{"all", "nt", "ot"}},
-					"from_book":  map[string]any{"type": "integer", "description": "First book ID 1-66 (must be used with to_book)"},
-					"to_book":    map[string]any{"type": "integer", "description": "Last book ID 1-66 (must be used with from_book)"},
-					"limit":      map[string]any{"type": "integer", "description": "Maximum records to return (default 100; 0 = all matches via auto-pagination, cap 20000)"},
-					"offset":     map[string]any{"type": "integer", "description": "Records to skip, 0-based (default 0)"},
-					"count_only": map[string]any{"type": "boolean", "description": "Return only the exact total_count (distinct verses), with count_method and truncated=false"},
-					"index_only": map[string]any{"type": "boolean", "description": "Return references without verse text"},
-					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+					"query":            map[string]any{"type": "string", "description": "Search keyword, or a positive Strong's number when orig is greek/hebrew (required)"},
+					"orig":             map[string]any{"type": "string", "description": "Search mode (default keyword)", "enum": []string{"keyword", "greek", "hebrew"}},
+					"version":          versionSchema(),
+					"range":            map[string]any{"type": "string", "description": "Search range (default all); conflicts with from_book/to_book", "enum": []string{"all", "nt", "ot"}},
+					"from_book":        map[string]any{"type": "integer", "description": "First book ID 1-66 (must be used with to_book)"},
+					"to_book":          map[string]any{"type": "integer", "description": "Last book ID 1-66 (must be used with from_book)"},
+					"limit":            map[string]any{"type": "integer", "description": "Maximum records to return (default 100; 0 = all matches via auto-pagination, cap 20000)"},
+					"offset":           map[string]any{"type": "integer", "description": "Records to skip, 0-based (default 0)"},
+					"count_only":       map[string]any{"type": "boolean", "description": "Return only the exact total_count (distinct verses), with count_method and truncated=false"},
+					"index_only":       map[string]any{"type": "boolean", "description": "Return references without verse text"},
+					"count_by_book":    map[string]any{"type": "boolean", "description": "Aggregate: count matches per book instead of returning verses (ranking without fetching full text); mutually exclusive with count_only/limit/offset and other aggregate modes"},
+					"count_by_chapter": map[string]any{"type": "boolean", "description": "Aggregate: count matches per chapter instead of returning verses"},
+					"top_books":        map[string]any{"type": "integer", "description": "Aggregate: only the N books with the most matches"},
+					"top_chapters":     map[string]any{"type": "integer", "description": "Aggregate: only the N chapters with the most matches"},
+					"simplified":       map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
 				},
 				"required": []string{"query"},
 			},
@@ -188,44 +192,52 @@ func (ts *toolSet) list() []tool {
 		},
 		{
 			Name:        "apocrypha",
-			Description: "Read or search apocrypha （次經） verses via FHL qsub.php/sesub.php. Pick exactly one mode: list_books=true (the 15 books), book with chapter (read; verse '1' or '1-5', omit for the whole chapter), or query (keyword search). Versions: c1933 (default) or chdc (HTML markup stripped). simplified only works with query: qsub.php misparses the book name when simplified output is requested. Returns JSON.",
+			Description: "Read or search apocrypha （次經） verses via FHL qsub.php/sesub.php. Pick exactly one mode: list_books=true (the 15 books), book with chapter (read; verse '1' or '1-5', omit for the whole chapter), or query (keyword search). Versions: c1933 (default) or chdc (HTML markup stripped). simplified only works with query: qsub.php misparses the book name when simplified output is requested. Search aggregate modes (count_by_book, count_by_chapter, top_books, top_chapters) return per-book/per-chapter counts with total_count instead of verses, for ranking without fetching full text. Returns JSON.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"list_books": map[string]any{"type": "boolean", "description": "List the 15 apocrypha books and return"},
-					"book":       map[string]any{"type": "string", "description": apocryphaBookDescription()},
-					"chapter":    map[string]any{"type": "integer", "description": "Chapter number (required with book)"},
-					"verse":      map[string]any{"type": "string", "description": "Verse or range: '1' or '1-5' (omit for whole chapter)"},
-					"query":      map[string]any{"type": "string", "description": "Keyword to search in apocrypha verses"},
-					"from_book":  map[string]any{"type": "string", "description": "First book of the search range (must be used with to_book; same names as book)"},
-					"to_book":    map[string]any{"type": "string", "description": "Last book of the search range (must be used with from_book; same names as book)"},
-					"limit":      map[string]any{"type": "integer", "description": "Maximum search records to return (default 50; 0 = no limit parameter)"},
-					"offset":     map[string]any{"type": "integer", "description": "Search records to skip (default 0)"},
-					"index_only": map[string]any{"type": "boolean", "description": "Return references without verse text (search only)"},
-					"count_only": map[string]any{"type": "boolean", "description": "Return only the total match count (search only)"},
-					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese (search only)"},
-					"version":    map[string]any{"type": "string", "description": "Apocrypha translation (default c1933; chdc HTML markup is stripped)", "enum": []string{"c1933", "chdc"}},
+					"list_books":       map[string]any{"type": "boolean", "description": "List the 15 apocrypha books and return"},
+					"book":             map[string]any{"type": "string", "description": apocryphaBookDescription()},
+					"chapter":          map[string]any{"type": "integer", "description": "Chapter number (required with book)"},
+					"verse":            map[string]any{"type": "string", "description": "Verse or range: '1' or '1-5' (omit for whole chapter)"},
+					"query":            map[string]any{"type": "string", "description": "Keyword to search in apocrypha verses"},
+					"from_book":        map[string]any{"type": "string", "description": "First book of the search range (must be used with to_book; same names as book)"},
+					"to_book":          map[string]any{"type": "string", "description": "Last book of the search range (must be used with from_book; same names as book)"},
+					"limit":            map[string]any{"type": "integer", "description": "Maximum search records to return (default 50; 0 = no limit parameter)"},
+					"offset":           map[string]any{"type": "integer", "description": "Search records to skip (default 0)"},
+					"index_only":       map[string]any{"type": "boolean", "description": "Return references without verse text (search only)"},
+					"count_only":       map[string]any{"type": "boolean", "description": "Return only the total match count (search only)"},
+					"count_by_book":    map[string]any{"type": "boolean", "description": "Aggregate: count matches per book instead of returning verses (ranking without fetching full text); mutually exclusive with count_only/limit/offset and other aggregate modes"},
+					"count_by_chapter": map[string]any{"type": "boolean", "description": "Aggregate: count matches per chapter instead of returning verses"},
+					"top_books":        map[string]any{"type": "integer", "description": "Aggregate: only the N books with the most matches"},
+					"top_chapters":     map[string]any{"type": "integer", "description": "Aggregate: only the N chapters with the most matches"},
+					"simplified":       map[string]any{"type": "boolean", "description": "Use simplified Chinese (search only)"},
+					"version":          map[string]any{"type": "string", "description": "Apocrypha translation (default c1933; chdc HTML markup is stripped)", "enum": []string{"c1933", "chdc"}},
 				},
 			},
 		},
 		{
 			Name:        "apostolic_fathers",
-			Description: "Read or search Apostolic Fathers （使徒教父著作， 17 works incl. the seven letters of Ignatius as separate works) via FHL qaf.php/seaf.php. Pick exactly one mode: list_books=true (the 17 works), book with chapter (read; verse '1' or '1-5', omit for the whole chapter), or query (keyword search; results may include whole-work introductions with chap=0/sec=0). Translation is fixed （黃錫木主編）. Returns JSON.",
+			Description: "Read or search Apostolic Fathers （使徒教父著作， 17 works incl. the seven letters of Ignatius as separate works) via FHL qaf.php/seaf.php. Pick exactly one mode: list_books=true (the 17 works), book with chapter (read; verse '1' or '1-5', omit for the whole chapter), or query (keyword search; results may include whole-work introductions with chap=0/sec=0). Translation is fixed （黃錫木主編）. Search aggregate modes (count_by_book, count_by_chapter, top_books, top_chapters) return per-work/per-chapter counts with total_count instead of verses, for ranking without fetching full text. Returns JSON.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"list_books": map[string]any{"type": "boolean", "description": "List the 17 Apostolic Fathers works and return"},
-					"book":       map[string]any{"type": "string", "description": apostolicFathersBookDescription()},
-					"chapter":    map[string]any{"type": "integer", "description": "Chapter number (required with book)"},
-					"verse":      map[string]any{"type": "string", "description": "Verse or range: '1' or '1-5' (omit for whole chapter)"},
-					"query":      map[string]any{"type": "string", "description": "Keyword to search in Apostolic Fathers text"},
-					"from_book":  map[string]any{"type": "string", "description": "First work of the search range (must be used with to_book; same names as book)"},
-					"to_book":    map[string]any{"type": "string", "description": "Last work of the search range (must be used with from_book; same names as book)"},
-					"limit":      map[string]any{"type": "integer", "description": "Maximum search records to return (default 50; 0 = no limit parameter)"},
-					"offset":     map[string]any{"type": "integer", "description": "Search records to skip (default 0)"},
-					"index_only": map[string]any{"type": "boolean", "description": "Return references without text (search only)"},
-					"count_only": map[string]any{"type": "boolean", "description": "Return only the total match count (search only)"},
-					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
+					"list_books":       map[string]any{"type": "boolean", "description": "List the 17 Apostolic Fathers works and return"},
+					"book":             map[string]any{"type": "string", "description": apostolicFathersBookDescription()},
+					"chapter":          map[string]any{"type": "integer", "description": "Chapter number (required with book)"},
+					"verse":            map[string]any{"type": "string", "description": "Verse or range: '1' or '1-5' (omit for whole chapter)"},
+					"query":            map[string]any{"type": "string", "description": "Keyword to search in Apostolic Fathers text"},
+					"from_book":        map[string]any{"type": "string", "description": "First work of the search range (must be used with to_book; same names as book)"},
+					"to_book":          map[string]any{"type": "string", "description": "Last work of the search range (must be used with from_book; same names as book)"},
+					"limit":            map[string]any{"type": "integer", "description": "Maximum search records to return (default 50; 0 = no limit parameter)"},
+					"offset":           map[string]any{"type": "integer", "description": "Search records to skip (default 0)"},
+					"index_only":       map[string]any{"type": "boolean", "description": "Return references without text (search only)"},
+					"count_only":       map[string]any{"type": "boolean", "description": "Return only the total match count (search only)"},
+					"count_by_book":    map[string]any{"type": "boolean", "description": "Aggregate: count matches per book instead of returning verses (ranking without fetching full text); mutually exclusive with count_only/limit/offset and other aggregate modes"},
+					"count_by_chapter": map[string]any{"type": "boolean", "description": "Aggregate: count matches per chapter instead of returning verses"},
+					"top_books":        map[string]any{"type": "integer", "description": "Aggregate: only the N books with the most matches"},
+					"top_chapters":     map[string]any{"type": "integer", "description": "Aggregate: only the N chapters with the most matches"},
+					"simplified":       map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
 				},
 			},
 		},
@@ -487,17 +499,49 @@ func (ts *toolSet) callWords(ctx context.Context, raw json.RawMessage) ([]textCo
 // --- search ---
 
 type searchArgs struct {
-	Query      string `json:"query"`
-	Orig       string `json:"orig"`
-	Version    string `json:"version"`
-	Range      string `json:"range"`
-	FromBook   int    `json:"from_book"`
-	ToBook     int    `json:"to_book"`
-	Limit      *int   `json:"limit"`
-	Offset     int    `json:"offset"`
-	CountOnly  bool   `json:"count_only"`
-	IndexOnly  bool   `json:"index_only"`
-	Simplified bool   `json:"simplified"`
+	Query          string `json:"query"`
+	Orig           string `json:"orig"`
+	Version        string `json:"version"`
+	Range          string `json:"range"`
+	FromBook       int    `json:"from_book"`
+	ToBook         int    `json:"to_book"`
+	Limit          *int   `json:"limit"`
+	Offset         int    `json:"offset"`
+	CountOnly      bool   `json:"count_only"`
+	IndexOnly      bool   `json:"index_only"`
+	Simplified     bool   `json:"simplified"`
+	CountByBook    bool   `json:"count_by_book"`
+	CountByChapter bool   `json:"count_by_chapter"`
+	TopBooks       *int   `json:"top_books"`
+	TopChapters    *int   `json:"top_chapters"`
+}
+
+// aggregateOptionsFromArgs converts the MCP aggregate arguments shared by
+// search, apocrypha, and apostolic_fathers. Explicit limit/offset or a
+// non-positive top N is an error, matching the CLI.
+func aggregateOptionsFromArgs(countByBook, countByChapter bool, topBooks, topChapters, limit *int, offset int) (fhl.AggregateOptions, error) {
+	options := fhl.AggregateOptions{CountByBook: countByBook, CountByChapter: countByChapter}
+	if topBooks != nil {
+		if *topBooks < 1 {
+			return options, fmt.Errorf("top_books must be positive")
+		}
+		options.TopBooks = *topBooks
+	}
+	if topChapters != nil {
+		if *topChapters < 1 {
+			return options, fmt.Errorf("top_chapters must be positive")
+		}
+		options.TopChapters = *topChapters
+	}
+	if options.Mode() != fhl.AggregateNone {
+		if limit != nil {
+			return options, fmt.Errorf("aggregate modes cannot be combined with limit")
+		}
+		if offset != 0 {
+			return options, fmt.Errorf("aggregate modes cannot be combined with offset")
+		}
+	}
+	return options, nil
 }
 
 func (ts *toolSet) callSearch(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
@@ -508,9 +552,15 @@ func (ts *toolSet) callSearch(ctx context.Context, raw json.RawMessage) ([]textC
 	if a.Version == "" {
 		a.Version = "unv"
 	}
+	aggregateOptions, err := aggregateOptionsFromArgs(a.CountByBook, a.CountByChapter, a.TopBooks, a.TopChapters, a.Limit, a.Offset)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
 	limit := 100
 	if a.Limit != nil {
 		limit = *a.Limit
+	} else if aggregateOptions.Mode() != fhl.AggregateNone {
+		limit = 0
 	}
 
 	var origCode int
@@ -558,6 +608,7 @@ func (ts *toolSet) callSearch(ctx context.Context, raw json.RawMessage) ([]textC
 		Simplified: a.Simplified,
 		CountOnly:  a.CountOnly,
 		IndexOnly:  a.IndexOnly,
+		Aggregate:  aggregateOptions,
 	}
 	if err := query.Validate(); err != nil {
 		return errorContent(err.Error()), true
@@ -838,19 +889,23 @@ func (ts *toolSet) callTopic(ctx context.Context, raw json.RawMessage) ([]textCo
 // --- apocrypha ---
 
 type apocryphaArgs struct {
-	ListBooks  bool   `json:"list_books"`
-	Book       string `json:"book"`
-	Chapter    int    `json:"chapter"`
-	Verse      string `json:"verse"`
-	Query      string `json:"query"`
-	FromBook   string `json:"from_book"`
-	ToBook     string `json:"to_book"`
-	Limit      *int   `json:"limit"`
-	Offset     int    `json:"offset"`
-	IndexOnly  bool   `json:"index_only"`
-	CountOnly  bool   `json:"count_only"`
-	Simplified bool   `json:"simplified"`
-	Version    string `json:"version"`
+	ListBooks      bool   `json:"list_books"`
+	Book           string `json:"book"`
+	Chapter        int    `json:"chapter"`
+	Verse          string `json:"verse"`
+	Query          string `json:"query"`
+	FromBook       string `json:"from_book"`
+	ToBook         string `json:"to_book"`
+	Limit          *int   `json:"limit"`
+	Offset         int    `json:"offset"`
+	IndexOnly      bool   `json:"index_only"`
+	CountOnly      bool   `json:"count_only"`
+	Simplified     bool   `json:"simplified"`
+	Version        string `json:"version"`
+	CountByBook    bool   `json:"count_by_book"`
+	CountByChapter bool   `json:"count_by_chapter"`
+	TopBooks       *int   `json:"top_books"`
+	TopChapters    *int   `json:"top_chapters"`
 }
 
 // apocryphaBookDescription lists the 15 apocrypha books with all three
@@ -887,7 +942,8 @@ func (ts *toolSet) callApocrypha(ctx context.Context, raw json.RawMessage) ([]te
 	// ignoring them.
 	readSet := a.Chapter != 0 || a.Verse != ""
 	searchSet := a.FromBook != "" || a.ToBook != "" || a.Limit != nil || a.Offset != 0 ||
-		a.IndexOnly || a.CountOnly || a.Simplified
+		a.IndexOnly || a.CountOnly || a.Simplified ||
+		a.CountByBook || a.CountByChapter || a.TopBooks != nil || a.TopChapters != nil
 	switch {
 	case a.ListBooks:
 		if readSet || searchSet {
@@ -944,10 +1000,14 @@ func (ts *toolSet) callApocrypha(ctx context.Context, raw json.RawMessage) ([]te
 	if (a.FromBook == "") != (a.ToBook == "") {
 		return errorContent("from_book and to_book must be used together"), true
 	}
+	aggregateOptions, err := aggregateOptionsFromArgs(a.CountByBook, a.CountByChapter, a.TopBooks, a.TopChapters, a.Limit, a.Offset)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
 	limit := 50
 	if a.Limit != nil {
 		limit = *a.Limit
-	} else if a.CountOnly {
+	} else if a.CountOnly || aggregateOptions.Mode() != fhl.AggregateNone {
 		// sesub.php caps record_count at limit even with count_only;
 		// without an explicit limit, report the total.
 		limit = 0
@@ -960,6 +1020,7 @@ func (ts *toolSet) callApocrypha(ctx context.Context, raw json.RawMessage) ([]te
 		CountOnly:  a.CountOnly,
 		IndexOnly:  a.IndexOnly,
 		Simplified: a.Simplified,
+		Aggregate:  aggregateOptions,
 	}
 	if a.FromBook != "" {
 		from, ok := fhl.ParseApocryphaBook(a.FromBook)
@@ -990,18 +1051,22 @@ func (ts *toolSet) callApocrypha(ctx context.Context, raw json.RawMessage) ([]te
 // --- apostolic_fathers ---
 
 type apostolicFathersArgs struct {
-	ListBooks  bool   `json:"list_books"`
-	Book       string `json:"book"`
-	Chapter    int    `json:"chapter"`
-	Verse      string `json:"verse"`
-	Query      string `json:"query"`
-	FromBook   string `json:"from_book"`
-	ToBook     string `json:"to_book"`
-	Limit      *int   `json:"limit"`
-	Offset     int    `json:"offset"`
-	IndexOnly  bool   `json:"index_only"`
-	CountOnly  bool   `json:"count_only"`
-	Simplified bool   `json:"simplified"`
+	ListBooks      bool   `json:"list_books"`
+	Book           string `json:"book"`
+	Chapter        int    `json:"chapter"`
+	Verse          string `json:"verse"`
+	Query          string `json:"query"`
+	FromBook       string `json:"from_book"`
+	ToBook         string `json:"to_book"`
+	Limit          *int   `json:"limit"`
+	Offset         int    `json:"offset"`
+	IndexOnly      bool   `json:"index_only"`
+	CountOnly      bool   `json:"count_only"`
+	Simplified     bool   `json:"simplified"`
+	CountByBook    bool   `json:"count_by_book"`
+	CountByChapter bool   `json:"count_by_chapter"`
+	TopBooks       *int   `json:"top_books"`
+	TopChapters    *int   `json:"top_chapters"`
 }
 
 func apostolicFathersBookDescription() string {
@@ -1028,7 +1093,8 @@ func (ts *toolSet) callApostolicFathers(ctx context.Context, raw json.RawMessage
 	}
 	readSet := a.Chapter != 0 || a.Verse != ""
 	searchSet := a.FromBook != "" || a.ToBook != "" || a.Limit != nil || a.Offset != 0 ||
-		a.IndexOnly || a.CountOnly
+		a.IndexOnly || a.CountOnly ||
+		a.CountByBook || a.CountByChapter || a.TopBooks != nil || a.TopChapters != nil
 	switch {
 	case a.ListBooks:
 		if readSet || searchSet || a.Simplified {
@@ -1082,10 +1148,14 @@ func (ts *toolSet) callApostolicFathers(ctx context.Context, raw json.RawMessage
 	if (a.FromBook == "") != (a.ToBook == "") {
 		return errorContent("from_book and to_book must be used together"), true
 	}
+	aggregateOptions, err := aggregateOptionsFromArgs(a.CountByBook, a.CountByChapter, a.TopBooks, a.TopChapters, a.Limit, a.Offset)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
 	limit := 50
 	if a.Limit != nil {
 		limit = *a.Limit
-	} else if a.CountOnly {
+	} else if a.CountOnly || aggregateOptions.Mode() != fhl.AggregateNone {
 		limit = 0
 	}
 	query := fhl.SEAFQuery{
@@ -1095,6 +1165,7 @@ func (ts *toolSet) callApostolicFathers(ctx context.Context, raw json.RawMessage
 		CountOnly:  a.CountOnly,
 		IndexOnly:  a.IndexOnly,
 		Simplified: a.Simplified,
+		Aggregate:  aggregateOptions,
 	}
 	if a.FromBook != "" {
 		from, ok := fhl.ParseApostolicFathersBook(a.FromBook)

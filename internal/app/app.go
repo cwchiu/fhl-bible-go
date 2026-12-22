@@ -485,6 +485,48 @@ func parseSourceIDs(value string) ([]int, error) {
 	return sources, nil
 }
 
+// aggregateFlags registers the aggregate-mode flags shared by the
+// search, apocrypha, and apostolic-fathers subcommands.
+type aggregateFlags struct {
+	countByBook    *bool
+	countByChapter *bool
+	topBooks       *int
+	topChapters    *int
+}
+
+func addAggregateFlags(fs *flag.FlagSet) aggregateFlags {
+	return aggregateFlags{
+		countByBook:    fs.Bool("count-by-book", false, "Aggregate: count matches per book instead of listing verses (search only; mutually exclusive with --count-only/--limit/--offset)"),
+		countByChapter: fs.Bool("count-by-chapter", false, "Aggregate: count matches per chapter instead of listing verses (search only)"),
+		topBooks:       fs.Int("top-books", 0, "Aggregate: only the N books with the most matches (search only)"),
+		topChapters:    fs.Int("top-chapters", 0, "Aggregate: only the N chapters with the most matches (search only)"),
+	}
+}
+
+// options validates the aggregate flags against the explicitly set
+// flags and returns the options. Aggregate modes cannot combine with
+// --count-only, --limit, or --offset; top N must be positive.
+func (a aggregateFlags) options(set map[string]bool) (fhl.AggregateOptions, error) {
+	options := fhl.AggregateOptions{
+		CountByBook:    *a.countByBook,
+		CountByChapter: *a.countByChapter,
+		TopBooks:       *a.topBooks,
+		TopChapters:    *a.topChapters,
+	}
+	if (set["top-books"] && *a.topBooks < 1) || (set["top-chapters"] && *a.topChapters < 1) {
+		return options, fmt.Errorf("--top-books/--top-chapters must be positive")
+	}
+	if options.Mode() == fhl.AggregateNone {
+		return options, nil
+	}
+	for _, name := range []string{"count-only", "limit", "offset"} {
+		if set[name] {
+			return options, fmt.Errorf("aggregate modes cannot be combined with --%s", name)
+		}
+	}
+	return options, nil
+}
+
 func runSearch(ctx context.Context, args []string, stdout, stderr io.Writer, deps Dependencies) int {
 	fs := flag.NewFlagSet("search", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -509,6 +551,7 @@ func runSearch(ctx context.Context, args []string, stdout, stderr io.Writer, dep
 	offset := fs.Int("offset", 0, "Records to skip")
 	countOnly := fs.Bool("count-only", false, "Print only the total number of matches")
 	indexOnly := fs.Bool("index-only", false, "Print only verse references, without verse text")
+	aggregate := addAggregateFlags(fs)
 	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
 	format := fs.String("output", output.FormatText, "Output format: text or json")
 	timeout := fs.Duration("timeout", 15*time.Second, "Request timeout (e.g. 10s, 1m)")
@@ -571,6 +614,18 @@ func runSearch(ctx context.Context, args []string, stdout, stderr io.Writer, dep
 		rangeCode = fhl.SearchRangeBooks
 	}
 
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	aggregateOptions, err := aggregate.options(set)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	effectiveLimit := *limit
+	if aggregateOptions.Mode() != fhl.AggregateNone {
+		effectiveLimit = 0
+	}
+
 	query := fhl.SEQuery{
 		Version:    *version,
 		Orig:       origCode,
@@ -578,11 +633,12 @@ func runSearch(ctx context.Context, args []string, stdout, stderr io.Writer, dep
 		Range:      rangeCode,
 		RangeFrom:  *fromBook,
 		RangeTo:    *toBook,
-		Limit:      *limit,
+		Limit:      effectiveLimit,
 		Offset:     *offset,
 		Simplified: *simplified,
 		CountOnly:  *countOnly,
 		IndexOnly:  *indexOnly,
+		Aggregate:  aggregateOptions,
 	}
 	if err := query.Validate(); err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
@@ -1167,6 +1223,7 @@ func runApocrypha(ctx context.Context, args []string, stdout, stderr io.Writer, 
 	offset := fs.Int("offset", 0, "Search records to skip")
 	indexOnly := fs.Bool("index-only", false, "Print only verse references, without verse text (search only)")
 	countOnly := fs.Bool("count-only", false, "Print only the total number of matches (search only)")
+	aggregate := addAggregateFlags(fs)
 	simplified := fs.Bool("simplified", false, "Use simplified Chinese (search only; default: traditional)")
 	version := fs.String("version", fhl.ApocryphaVersionDefault, "Apocrypha translation: c1933 or chdc")
 	format := fs.String("output", output.FormatText, "Output format: text or json")
@@ -1213,7 +1270,7 @@ func runApocrypha(ctx context.Context, args []string, stdout, stderr io.Writer, 
 	// Reject flags that belong to another mode instead of silently
 	// ignoring them.
 	readFlags := []string{"book", "chapter", "verse"}
-	searchFlags := []string{"query", "from-book", "to-book", "limit", "offset", "index-only", "count-only", "simplified"}
+	searchFlags := []string{"query", "from-book", "to-book", "limit", "offset", "index-only", "count-only", "simplified", "count-by-book", "count-by-chapter", "top-books", "top-chapters"}
 	var stray []string
 	switch {
 	case *listBooks:
@@ -1225,6 +1282,7 @@ func runApocrypha(ctx context.Context, args []string, stdout, stderr io.Writer, 
 	}
 	boolValues := map[string]bool{
 		"index-only": *indexOnly, "count-only": *countOnly, "simplified": *simplified,
+		"count-by-book": *aggregate.countByBook, "count-by-chapter": *aggregate.countByChapter,
 	}
 	for _, name := range stray {
 		if value, isBool := boolValues[name]; isBool && !value {
@@ -1299,11 +1357,19 @@ func runApocrypha(ctx context.Context, args []string, stdout, stderr io.Writer, 
 		fmt.Fprintln(stderr, "error: --from-book and --to-book must be used together")
 		return usageExitCode
 	}
+	aggregateOptions, err := aggregate.options(set)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
 	effectiveLimit := *limit
 	if *countOnly && !set["limit"] {
 		// sesub.php caps record_count at limit even with count_only, so
 		// an unqualified --count-only must not send the default limit
 		// or it would report 50 instead of the total.
+		effectiveLimit = 0
+	}
+	if aggregateOptions.Mode() != fhl.AggregateNone {
 		effectiveLimit = 0
 	}
 	query := fhl.SESubQuery{
@@ -1314,6 +1380,7 @@ func runApocrypha(ctx context.Context, args []string, stdout, stderr io.Writer, 
 		CountOnly:  *countOnly,
 		IndexOnly:  *indexOnly,
 		Simplified: *simplified,
+		Aggregate:  aggregateOptions,
 	}
 	if *fromBook != "" {
 		from, ok := fhl.ParseApocryphaBook(*fromBook)
@@ -1373,6 +1440,7 @@ func runApostolicFathers(ctx context.Context, args []string, stdout, stderr io.W
 	offset := fs.Int("offset", 0, "Search records to skip")
 	indexOnly := fs.Bool("index-only", false, "Print only references, without text (search only)")
 	countOnly := fs.Bool("count-only", false, "Print only the total number of matches (search only)")
+	aggregate := addAggregateFlags(fs)
 	simplified := fs.Bool("simplified", false, "Use simplified Chinese (default: traditional)")
 	format := fs.String("output", output.FormatText, "Output format: text or json")
 	timeout := fs.Duration("timeout", 15*time.Second, "Request timeout (e.g. 10s, 1m)")
@@ -1412,7 +1480,7 @@ func runApostolicFathers(ctx context.Context, args []string, stdout, stderr io.W
 		return usageExitCode
 	}
 	readFlags := []string{"book", "chapter", "verse"}
-	searchFlags := []string{"query", "from-book", "to-book", "limit", "offset", "index-only", "count-only"}
+	searchFlags := []string{"query", "from-book", "to-book", "limit", "offset", "index-only", "count-only", "count-by-book", "count-by-chapter", "top-books", "top-chapters"}
 	var stray []string
 	switch {
 	case *listBooks:
@@ -1427,6 +1495,7 @@ func runApostolicFathers(ctx context.Context, args []string, stdout, stderr io.W
 	}
 	boolValues := map[string]bool{
 		"index-only": *indexOnly, "count-only": *countOnly, "simplified": *simplified,
+		"count-by-book": *aggregate.countByBook, "count-by-chapter": *aggregate.countByChapter,
 	}
 	for _, name := range stray {
 		if value, isBool := boolValues[name]; isBool && !value {
@@ -1496,8 +1565,16 @@ func runApostolicFathers(ctx context.Context, args []string, stdout, stderr io.W
 		fmt.Fprintln(stderr, "error: --from-book and --to-book must be used together")
 		return usageExitCode
 	}
+	aggregateOptions, err := aggregate.options(set)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
 	effectiveLimit := *limit
 	if *countOnly && !set["limit"] {
+		effectiveLimit = 0
+	}
+	if aggregateOptions.Mode() != fhl.AggregateNone {
 		effectiveLimit = 0
 	}
 	query := fhl.SEAFQuery{
@@ -1507,6 +1584,7 @@ func runApostolicFathers(ctx context.Context, args []string, stdout, stderr io.W
 		CountOnly:  *countOnly,
 		IndexOnly:  *indexOnly,
 		Simplified: *simplified,
+		Aggregate:  aggregateOptions,
 	}
 	if *fromBook != "" {
 		from, ok := fhl.ParseApostolicFathersBook(*fromBook)

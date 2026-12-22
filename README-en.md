@@ -186,6 +186,8 @@ Search Bible verses via the FHL `se.php` API, by keyword or by Greek/Hebrew Stro
 
 > **Pagination contract:** `--limit` defaults to 100; `--limit 0` auto-paginates to return all matches (capped at 20000); `--offset` is 0-based; records are in stable canonical (book/chapter/verse) order, one record per distinct verse, deduplicated. JSON responses carry `record_count` (records in this page), `total_count` (exact total), `offset`, `limit`, `has_more`, and `truncated`; `--count-only` returns the exact total with `count_method: distinct_bible_verse` and `truncated: false`. Totals stay exact for high-frequency terms over 500 matches; a page that may not be the last costs one extra upstream count request.
 
+> **Aggregate modes:** `--count-by-book` / `--count-by-chapter` / `--top-books N` / `--top-chapters N` (mutually exclusive, and not combinable with `--count-only`/`--limit`/`--offset`) return per-book/per-chapter match counts instead of verses (JSON carries `total_count`, `count_method`, and `aggregate.counts` with book ID, engs, Chinese abbreviation and full name per group; sorted by count descending, ties by book order). Use them for ranking questions instead of fetching every matching verse. The `apocrypha` and `apostolic-fathers` searches accept the same flags.
+
 ```powershell
 # Keyword search (default version unv, limit 100)
 .\fhl-bible-go.exe search --query 愛
@@ -202,6 +204,9 @@ Search Bible verses via the FHL `se.php` API, by keyword or by Greek/Hebrew Stro
 # Total match count only / references only
 .\fhl-bible-go.exe search --query 愛 --count-only
 .\fhl-bible-go.exe search --query 愛 --index-only --limit 0
+
+# Aggregate ranking: which book mentions 神 most (no verse text fetched)
+.\fhl-bible-go.exe search --query 神 --top-books 5
 ```
 
 | Flag | Default | Description |
@@ -216,6 +221,11 @@ Search Bible verses via the FHL `se.php` API, by keyword or by Greek/Hebrew Stro
 | `--offset` | `0` | Records to skip (0-based). |
 | `--count-only` | false | Print only the exact total number of matches (one per verse). |
 | `--index-only` | false | Print only verse references, without verse text. |
+| `--count-by-book` | false | Aggregate: count matches per book instead of listing verses (for ranking; mutually exclusive with other aggregate modes and `--count-only`/`--limit`/`--offset`). |
+| `--count-by-chapter` | false | Aggregate: count matches per chapter instead of listing verses. |
+| `--top-books` | — | Aggregate: only the N books with the most matches. |
+| `--top-chapters` | — | Aggregate: only the N chapters with the most matches. |
+
 | `--simplified` | false | Simplified Chinese. |
 | `--output` | `text` | `text` or `json`. |
 | `--timeout` | `15s` | Whole-request deadline. |
@@ -343,6 +353,10 @@ Versions are `c1933` (default) or `chdc`; the `chdc` text contains HTML markup, 
 | `--offset` | `0` | Search records to skip. |
 | `--index-only` | false | Print only verse references, without verse text (search only). |
 | `--count-only` | false | Print only the total number of matches (search only; without an explicit `--limit` no limit is sent, since the API would otherwise cap the count at the limit). |
+| `--count-by-book` | false | Aggregate: count matches per book instead of listing verses (for ranking; mutually exclusive with other aggregate modes and `--count-only`/`--limit`/`--offset`). |
+| `--count-by-chapter` | false | Aggregate: count matches per chapter instead of listing verses. |
+| `--top-books` | — | Aggregate: only the N books with the most matches. |
+| `--top-chapters` | — | Aggregate: only the N chapters with the most matches. |
 | `--simplified` | false | Simplified Chinese (search only; reading with it is an error, see above). |
 | `--version` | `c1933` | Apocrypha translation: `c1933` or `chdc` (HTML markup stripped). |
 | `--output` | `text` | `text` or `json`. |
@@ -400,6 +414,10 @@ Book names accept the full Chinese name or English abbreviation (e.g. `革利免
 | `--offset` | `0` | Search records to skip. |
 | `--index-only` | false | Print only references, without text (search only). |
 | `--count-only` | false | Print only the total number of matches (search only). |
+| `--count-by-book` | false | Aggregate: count matches per book instead of listing verses (for ranking; mutually exclusive with other aggregate modes and `--count-only`/`--limit`/`--offset`). |
+| `--count-by-chapter` | false | Aggregate: count matches per chapter instead of listing verses. |
+| `--top-books` | — | Aggregate: only the N books with the most matches. |
+| `--top-chapters` | — | Aggregate: only the N chapters with the most matches. |
 | `--simplified` | false | Simplified Chinese (read and search). |
 | `--output` | `text` | `text` or `json`. |
 | `--timeout` | `15s` | Whole-request deadline. |
@@ -551,11 +569,11 @@ On Windows, use the full path:
 | `books` | List all 66 books. No required args. |
 | `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `sources`? (int array, e.g. `[4]` = 串珠), `list_sources`? (bool, list valid sources as JSON), `simplified`? (bool) |
 | `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
-| `search` | Search verses by keyword or Strong's number; returns JSON (with `total_count`/`offset`/`limit`/`has_more`/`truncated` metadata; `count_only` adds `count_method`). Args: `query` (string, required), `orig`? (`keyword`/`greek`/`hebrew`), `version`? (string, default `unv`), `range`? (`all`/`nt`/`ot`), `from_book`?/`to_book`? (int), `limit`? (int, default 100), `offset`? (int), `count_only`?/`index_only`?/`simplified`? (bool) |
+| `search` | Search verses by keyword or Strong's number; returns JSON (with `total_count`/`offset`/`limit`/`has_more`/`truncated` metadata; `count_only` adds `count_method`). Args: `query` (string, required), `orig`? (`keyword`/`greek`/`hebrew`), `version`? (string, default `unv`), `range`? (`all`/`nt`/`ot`), `from_book`?/`to_book`? (int), `limit`? (int, default 100), `offset`? (int), `count_only`?/`index_only`?/`simplified`? (bool), aggregate `count_by_book`?/`count_by_chapter`? (bool), `top_books`?/`top_chapters`? (int, ranking without verse text) |
 | `dict` | Fetch dictionary entry by Strong's number, or reverse-lookup by keyword (JSON). Args: `sn`? (string `G26`/`H26` preferred, or int), `keyword`? (string, mutually exclusive with `sn`, no `simplified`), `limit`? (int, per section, default 50), `testament`? (`nt`/`ot`), `top`? (int, frequency word list, default 200, max 1000, mutually exclusive with `sn`/`keyword`), `simplified`? (bool, sn mode only) |
 | `commentary_search` | Search commentary text by keyword (JSON `{total, offset, limit, record}`, locations only). Args: `query` (string, required), `sources`? (int array, default `[3]` = 信望愛站註釋）, `limit`? (int, default 50, max 500, 0 = all), `offset`? (int), `simplified`? (bool) |
-| `topic` | Look up Torrey/Nave topical entries (JSON `{total, offset, limit, record}`). Args: exactly one of `query`? (string), `id`? (int), `list`? (bool); `book`? (`torrey-en`/`naves-en`/`torrey-zh` default/`naves-zh`/`all`), `limit`? (int, default 10 or all with list, 0 = all), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool) |
-| `apocrypha` | Read/search apocrypha （次經） verses (JSON). Args: exactly one of `list_books`? (bool), `book`? (string: 簡稱/全名/engs, e.g. `馬一`/`瑪喀比傳上卷`/`1Mc`; the tool description lists all 15) with `chapter` (int) and `verse`? (`1`/`1-5`), or `query`? (string); `from_book`?/`to_book`? (string, search range), `limit`? (int, default 50), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool, search only), `version`? (`c1933` default/`chdc`, HTML stripped) |
+| `topic` | Look up Torrey/Nave topical entries (JSON `{total, offset, limit, record}`). Args: exactly one of `query`? (string), `id`? (int), `list`? (bool); `book`? (`torrey-en`/`naves-en`/`torrey-zh` default/`naves-zh`/`all`), `limit`? (int, default 10 or all with list, 0 = all), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool), aggregate `count_by_book`?/`count_by_chapter`? (bool), `top_books`?/`top_chapters`? (int) |
+| `apocrypha` | Read/search apocrypha （次經） verses (JSON). Args: exactly one of `list_books`? (bool), `book`? (string: 簡稱/全名/engs, e.g. `馬一`/`瑪喀比傳上卷`/`1Mc`; the tool description lists all 15) with `chapter` (int) and `verse`? (`1`/`1-5`), or `query`? (string); `from_book`?/`to_book`? (string, search range), `limit`? (int, default 50), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool, search only), aggregate `count_by_book`?/`count_by_chapter`? (bool), `top_books`?/`top_chapters`? (int), `version`? (`c1933` default/`chdc`, HTML stripped) |
 | `apostolic_fathers` | Read/search Apostolic Fathers （使徒教父著作） (JSON). Args: exactly one of `list_books`? (bool), `book`? (string: 全名/engs, e.g. `革利免一書`/`1 Clem.`; the tool description lists all 17) with `chapter` (int) and `verse`? (`1`/`1-5`), or `query`? (string); `from_book`?/`to_book`? (string, search range), `limit`? (int, default 50), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool) |
 | `places` | List places/objects in a verse via sobj.php (JSON, full `objpath`). Args: `book` (int ID 1–66 or string 簡稱/English/engs, e.g. `8`/`得`/`Ruth`, required), `chapter` (int, required), `verse`? (`2`/`1-3`/`1,2`; omit for whole chapter), `sites_only`? (bool, hide objects) |
 | `versions` | List 94 translation version codes with names/categories as JSON. Args: `category`? (string) |

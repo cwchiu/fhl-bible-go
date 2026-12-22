@@ -60,6 +60,9 @@ func RenderApostolicFathers(writer io.Writer, format string, response fhl.QAFRes
 func RenderApostolicFathersSearch(writer io.Writer, format string, query fhl.SEAFQuery, response fhl.SEAFResponse) error {
 	switch format {
 	case FormatText:
+		if response.Aggregate != nil {
+			return renderAggregateText(writer, response.TotalCount, response.Aggregate)
+		}
 		if query.CountOnly {
 			_, err := fmt.Fprintf(writer, "%d\n", response.RecordCount)
 			return err

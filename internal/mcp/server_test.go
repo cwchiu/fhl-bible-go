@@ -588,6 +588,9 @@ func TestServe_ToolsCall_SearchInvalidArgs(t *testing.T) {
 		`{"query":"agape","orig":"greek"}`,
 		`{"query":"愛","range":"nt","from_book":40,"to_book":66}`,
 		`{"query":"愛","count_only":true,"index_only":true}`,
+		`{"query":"愛","count_by_book":true,"top_books":3}`,
+		`{"query":"愛","count_by_book":true,"limit":10}`,
+		`{"query":"愛","top_books":0}`,
 	} {
 		msg := fmt.Sprintf(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"search","arguments":%s}}`, args)
 		responses := runMessages(t, server, msg)
