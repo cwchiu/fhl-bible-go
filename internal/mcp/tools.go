@@ -119,7 +119,7 @@ func (ts *toolSet) list() []tool {
 		},
 		{
 			Name:        "search",
-			Description: "Search Bible verses by keyword or Strong's number via FHL se.php. Returns JSON with record_count and matching verses. Note: limit affects record_count (records returned, not total matches); use count_only for the exact total (works over 500 matches); limit=0 auto-paginates all matches (cap 20000).",
+			Description: "Search Bible verses by keyword or Strong's number via FHL se.php. Returns JSON with record_count (records in this page), total_count (exact total matches), offset, limit, has_more, truncated, and matching verses. Pagination contract: limit defaults to 100; limit=0 returns all matches via auto-pagination (cap 20000); offset is 0-based; records are in stable canonical (book/chapter/verse) order, one record per distinct verse (deduplicated). count_only returns only the exact total_count with count_method=distinct_bible_verse and truncated=false, and works over 500 matches. A bounded page that may not be the last costs one extra upstream count request.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -130,8 +130,8 @@ func (ts *toolSet) list() []tool {
 					"from_book":  map[string]any{"type": "integer", "description": "First book ID 1-66 (must be used with to_book)"},
 					"to_book":    map[string]any{"type": "integer", "description": "Last book ID 1-66 (must be used with from_book)"},
 					"limit":      map[string]any{"type": "integer", "description": "Maximum records to return (default 100; 0 = all matches via auto-pagination, cap 20000)"},
-					"offset":     map[string]any{"type": "integer", "description": "Records to skip (default 0)"},
-					"count_only": map[string]any{"type": "boolean", "description": "Return only the total match count"},
+					"offset":     map[string]any{"type": "integer", "description": "Records to skip, 0-based (default 0)"},
+					"count_only": map[string]any{"type": "boolean", "description": "Return only the exact total_count (distinct verses), with count_method and truncated=false"},
 					"index_only": map[string]any{"type": "boolean", "description": "Return references without verse text"},
 					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
 				},

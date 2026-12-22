@@ -147,7 +147,7 @@ By default only source `3` （信望愛站註釋） is searched — this is stat
 | `--query` | required | Keyword to search in commentary text. |
 | `--source` | `3` | Commentary source IDs, comma-separated (default `3` = 信望愛站註釋）. |
 | `--limit` | `50` | Maximum records to show, 0–500 (`0` = all matches). |
-| `--offset` | `0` | Records to skip. |
+| `--offset` | `0` | Records to skip (0-based). |
 | `--simplified` | false | Simplified Chinese. |
 | `--output` | `text` | `text` or `json` (JSON: `{total, offset, limit, record}`). |
 | `--timeout` | `15s` | Whole-request deadline. |
@@ -184,7 +184,7 @@ Fetch original-language word analysis from the FHL `qp.php` API. Each word in th
 
 Search Bible verses via the FHL `se.php` API, by keyword or by Greek/Hebrew Strong's number.
 
-> **Note:** `--limit` affects the reported count: `record_count` is the number of records returned, not the total number of matches. Use `--count-only` for the total. For high-frequency terms over 500 matches, `--count-only` still returns the exact total, and `--limit 0` auto-paginates to return all matches (capped at 20000).
+> **Pagination contract:** `--limit` defaults to 100; `--limit 0` auto-paginates to return all matches (capped at 20000); `--offset` is 0-based; records are in stable canonical (book/chapter/verse) order, one record per distinct verse, deduplicated. JSON responses carry `record_count` (records in this page), `total_count` (exact total), `offset`, `limit`, `has_more`, and `truncated`; `--count-only` returns the exact total with `count_method: distinct_bible_verse` and `truncated: false`. Totals stay exact for high-frequency terms over 500 matches; a page that may not be the last costs one extra upstream count request.
 
 ```powershell
 # Keyword search (default version unv, limit 100)
@@ -213,8 +213,8 @@ Search Bible verses via the FHL `se.php` API, by keyword or by Greek/Hebrew Stro
 | `--from-book` | — | First book ID (1–66); must be used with `--to-book`. |
 | `--to-book` | — | Last book ID (1–66); must be used with `--from-book`. |
 | `--limit` | `100` | Maximum records to return (`0` = auto-paginate and return all matches, capped at 20000). |
-| `--offset` | `0` | Records to skip. |
-| `--count-only` | false | Print only the total number of matches. |
+| `--offset` | `0` | Records to skip (0-based). |
+| `--count-only` | false | Print only the exact total number of matches (one per verse). |
 | `--index-only` | false | Print only verse references, without verse text. |
 | `--simplified` | false | Simplified Chinese. |
 | `--output` | `text` | `text` or `json`. |
@@ -299,7 +299,7 @@ Look up Torrey/Nave topical entries via the FHL `st.php` API. Pick exactly one m
 | `--id` | — | Numeric topic ID (e.g. `191` for 信心 in torrey-zh). |
 | `--list` | false | List the topic index of the selected book. |
 | `--limit` | `10` | Maximum records to show (`0` = all; `--list` defaults to all). |
-| `--offset` | `0` | Records to skip. |
+| `--offset` | `0` | Records to skip (0-based). |
 | `--index-only` | false | List id/topic/book only, without outline text. |
 | `--count-only` | false | Print only the total match count. |
 | `--simplified` | false | Simplified Chinese. |
@@ -551,7 +551,7 @@ On Windows, use the full path:
 | `books` | List all 66 books. No required args. |
 | `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `sources`? (int array, e.g. `[4]` = 串珠), `list_sources`? (bool, list valid sources as JSON), `simplified`? (bool) |
 | `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
-| `search` | Search verses by keyword or Strong's number; returns JSON. Args: `query` (string, required), `orig`? (`keyword`/`greek`/`hebrew`), `version`? (string, default `unv`), `range`? (`all`/`nt`/`ot`), `from_book`?/`to_book`? (int), `limit`? (int, default 100), `offset`? (int), `count_only`?/`index_only`?/`simplified`? (bool) |
+| `search` | Search verses by keyword or Strong's number; returns JSON (with `total_count`/`offset`/`limit`/`has_more`/`truncated` metadata; `count_only` adds `count_method`). Args: `query` (string, required), `orig`? (`keyword`/`greek`/`hebrew`), `version`? (string, default `unv`), `range`? (`all`/`nt`/`ot`), `from_book`?/`to_book`? (int), `limit`? (int, default 100), `offset`? (int), `count_only`?/`index_only`?/`simplified`? (bool) |
 | `dict` | Fetch dictionary entry by Strong's number, or reverse-lookup by keyword (JSON). Args: `sn`? (string `G26`/`H26` preferred, or int), `keyword`? (string, mutually exclusive with `sn`, no `simplified`), `limit`? (int, per section, default 50), `testament`? (`nt`/`ot`), `top`? (int, frequency word list, default 200, max 1000, mutually exclusive with `sn`/`keyword`), `simplified`? (bool, sn mode only) |
 | `commentary_search` | Search commentary text by keyword (JSON `{total, offset, limit, record}`, locations only). Args: `query` (string, required), `sources`? (int array, default `[3]` = 信望愛站註釋）, `limit`? (int, default 50, max 500, 0 = all), `offset`? (int), `simplified`? (bool) |
 | `topic` | Look up Torrey/Nave topical entries (JSON `{total, offset, limit, record}`). Args: exactly one of `query`? (string), `id`? (int), `list`? (bool); `book`? (`torrey-en`/`naves-en`/`torrey-zh` default/`naves-zh`/`all`), `limit`? (int, default 10 or all with list, 0 = all), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool) |

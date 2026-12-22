@@ -27,7 +27,16 @@ func renderSearchText(w io.Writer, query fhl.SEQuery, response fhl.SEResponse) e
 		_, err := fmt.Fprintf(w, "%d\n", response.RecordCount)
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "共 %d 筆\n", response.RecordCount); err != nil {
+	total := response.TotalCount
+	if total == 0 {
+		total = response.RecordCount
+	}
+	from, to := 0, 0
+	if len(response.Records) > 0 {
+		from = response.Offset + 1
+		to = response.Offset + len(response.Records)
+	}
+	if _, err := fmt.Fprintf(w, "共 %d 筆，顯示 %d–%d\n", total, from, to); err != nil {
 		return err
 	}
 	for _, rec := range response.Records {

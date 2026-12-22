@@ -147,7 +147,7 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 | `--query` | 必填 | 要在註釋內文中搜尋的關鍵字。 |
 | `--source` | `3` | 註釋來源 ID，以逗號分隔（預設 `3` = 信望愛站註釋）。 |
 | `--limit` | `50` | 最多顯示的記錄數，0–500（`0` = 全部符合的結果）。 |
-| `--offset` | `0` | 要略過的記錄數。 |
+| `--offset` | `0` | 要略過的記錄數（0-based）。 |
 | `--simplified` | false | 簡體中文。 |
 | `--output` | `text` | `text` 或 `json`（JSON：`{total, offset, limit, record}`）。 |
 | `--timeout` | `15s` | 整個請求的期限。 |
@@ -184,7 +184,7 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 
 透過 FHL `se.php` API 搜尋聖經經文，可用關鍵字，或用希臘文／希伯來文 Strong's number（原文編號）。
 
-> **注意：** `--limit` 會影響回報的數量：`record_count` 是回傳的記錄數，而非符合的總數。總數請用 `--count-only` 查詢。高頻詞（如「神」「耶和華」）超過 500 筆時，`--count-only` 仍回傳精確總數；`--limit 0` 會自動分頁取回全部（上限 20000 筆）。
+> **分頁契約：** `--limit` 預設 100，`--limit 0` 自動分頁取回全部（上限 20000 筆）；`--offset` 為 0-based；結果依經文順序（書卷／章／節）穩定排列，每節一筆、去重。JSON 回應含 `record_count`（本頁筆數）、`total_count`（精確總數）、`offset`、`limit`、`has_more`、`truncated`；`--count-only` 回傳精確總數並附 `count_method: distinct_bible_verse` 與 `truncated: false`。高頻詞（如「神」「耶和華」）超過 500 筆時總數仍精確；可能不是最後一頁的查詢會多一次上游 count 請求取總數。
 
 ```powershell
 # 關鍵字搜尋（預設譯本 unv，limit 100）
@@ -213,8 +213,8 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 | `--from-book` | — | 起始書卷 ID（1–66）；必須與 `--to-book` 一起使用。 |
 | `--to-book` | — | 結束書卷 ID（1–66）；必須與 `--from-book` 一起使用。 |
 | `--limit` | `100` | 最多回傳的記錄數（`0` = 自動分頁取回所有符合的結果，上限 20000 筆）。 |
-| `--offset` | `0` | 要略過的記錄數。 |
-| `--count-only` | false | 僅印出符合的總數。 |
+| `--offset` | `0` | 要略過的記錄數（0-based）。 |
+| `--count-only` | false | 僅印出符合的精確總數（每節一筆）。 |
 | `--index-only` | false | 僅印出經文參照，不附經文內文。 |
 | `--simplified` | false | 簡體中文。 |
 | `--output` | `text` | `text` 或 `json`。 |
@@ -551,7 +551,7 @@ curl -X POST http://localhost:10000/mcp \
 | `books` | 列出全部 66 卷書。無必要參數。 |
 | `commentary` | 取得經文註釋。參數：`book`（int）、`chapter`（int）、`verse`?（int，預設 0）、`sources`?（int 陣列，例如 `[4]` = 串珠）、`list_sources`?（bool，以 JSON 列出有效來源）、`simplified`?（bool） |
 | `words` | 取得原文逐字分析。參數：`book`（int）、`chapter`（int）、`verse`（int，必要）、`simplified`?（bool） |
-| `search` | 以關鍵字或 Strong's number（原文編號）搜尋經文；回傳 JSON。參數：`query`（string，必要）、`orig`?（`keyword`/`greek`/`hebrew`）、`version`?（string，預設 `unv`）、`range`?（`all`/`nt`/`ot`）、`from_book`?/`to_book`?（int）、`limit`?（int，預設 100）、`offset`?（int）、`count_only`?/`index_only`?/`simplified`?（bool） |
+| `search` | 以關鍵字或 Strong's number（原文編號）搜尋經文；回傳 JSON（含 `total_count`／`offset`／`limit`／`has_more`／`truncated` metadata，`count_only` 附 `count_method`）。參數：`query`（string，必要）、`orig`?（`keyword`/`greek`/`hebrew`）、`version`?（string，預設 `unv`）、`range`?（`all`/`nt`/`ot`）、`from_book`?/`to_book`?（int）、`limit`?（int，預設 100）、`offset`?（int）、`count_only`?/`index_only`?/`simplified`?（bool） |
 | `dict` | 以 Strong's number（原文編號）取得字典詞條，或以關鍵字反查（JSON）。參數：`sn`?（string，建議 `G26`/`H26`，或 int）、`keyword`?（string，與 `sn` 互斥，無 `simplified`）、`limit`?（int，每個段落，預設 50）、`testament`?（`nt`/`ot`）、`top`?（int，詞頻清單，預設 200，上限 1000，與 `sn`/`keyword` 互斥）、`simplified`?（bool，僅 sn 模式） |
 | `commentary_search` | 以關鍵字搜尋註釋文字（JSON `{total, offset, limit, record}`，僅位置）。參數：`query`（string，必要）、`sources`?（int 陣列，預設 `[3]` = 信望愛站註釋）、`limit`?（int，預設 50，上限 500，0 = 全部）、`offset`?（int）、`simplified`?（bool） |
 | `topic` | 查詢 Torrey/Nave 主題詞條（JSON `{total, offset, limit, record}`）。參數：`query`?（string）、`id`?（int）、`list`?（bool）三者恰一；`book`?（`torrey-en`/`naves-en`/`torrey-zh` 預設/`naves-zh`/`all`）、`limit`?（int，預設 10，或使用 list 時為全部，0 = 全部）、`offset`?（int）、`index_only`?/`count_only`?/`simplified`?（bool） |
