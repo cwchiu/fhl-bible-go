@@ -475,6 +475,23 @@ Text output shows each record's Chinese/English/modern names, a `[地點]`/`[物
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Debug logs to stderr. |
 
+### `calendar` — Hebrew calendar (months and feasts)
+
+Static table curated from the FHL MONTH topic (T0003429): 12 months (number, Chinese name/aliases such as 亞筆=尼散 and 以他念=提斯利， English name, approximate Gregorian month, feasts, scripture refs) and 9 feasts (Passover, Unleavened Bread, Firstfruits, Weeks, Trumpets, Day of Atonement, Tabernacles, Purim, Dedication) with dates and scripture references. Approximate Gregorian months only — the lunar calendar drifts yearly, so no exact date conversion; event dating is out of scope.
+
+```powershell
+.\fhl-bible-go.exe calendar --month 亞筆
+.\fhl-bible-go.exe calendar --feast 住棚節
+.\fhl-bible-go.exe calendar --list --output json
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--month` | | Month: number 1–12, Chinese name/alias, or English name |
+| `--feast` | | Feast name (Chinese or English) |
+| `--list` | false | List all 12 months and 9 feasts |
+| `--output` | `text` | `text` or `json` |
+
 ### `measure` — weights, measures, and money conversion （度量衡換算）
 
 Convert using the six ratio tables from the [FHL measurement page](https://bible.fhl.net/new/measurement.html): `weight`, `length`, `liquid`, `solid`, `ot-money`, and `nt-money`. The tables are embedded, so conversion works offline with no network call. `--unit` accepts the English slug (`talent`, `denarius`, `cubit`, `kg`) or the Chinese name （他連得、一錢銀子、肘、公斤）; output lists the value in every unit of the category plus the source verse references. `--list` enumerates all categories and units.
@@ -520,7 +537,7 @@ List the 94 translation version codes from the [FHL homepage](https://bible.fhl.
 
 ### `mcp` — MCP server (stdio / Streamable HTTP / SSE)
 
-Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all thirteen commands (`verse`, `books`, `commentary`, `commentary-search`, `words`, `search`, `dict`, `versions`, `topic`, `apocrypha`, `apostolic-fathers`, `places`, `measure`) as MCP tools.
+Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all fourteen commands (`verse`, `books`, `commentary`, `commentary-search`, `words`, `search`, `dict`, `versions`, `topic`, `apocrypha`, `apostolic-fathers`, `places`, `measure`, `calendar`) as MCP tools.
 
 | Transport | Flag | Protocol | Description |
 |---|---|---|---|

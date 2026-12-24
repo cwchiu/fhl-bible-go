@@ -476,6 +476,23 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 | `--timeout` | `15s` | 整個請求的期限。 |
 | `--verbose` | false | 將除錯日誌輸出到 stderr。 |
 
+### `calendar` — 希伯來曆法（月份與節期）
+
+依 FHL MONTH 主題（T0003429）整理的靜態表：12 個月（序號、中文名與別名如亞筆=尼散、以他念=提斯利、英文名、約略公曆月、該月節期、出處經文）與 9 個節期（逾越節、除酵節、初熟節、七七節、吹角節、贖罪日、住棚節、普珥節、修殿節，附日期與經文參考）。約略公曆月僅供參考，陰曆每年漂移，不做精確日期換算；事件定年不在範圍。
+
+```powershell
+.\fhl-bible-go.exe calendar --month 亞筆
+.\fhl-bible-go.exe calendar --feast 住棚節
+.\fhl-bible-go.exe calendar --list --output json
+```
+
+| Flag | 預設 | 說明 |
+|---|---|---|
+| `--month` | | 月份：序號 1–12、中文名/別名或英文名 |
+| `--feast` | | 節期名（中文或英文） |
+| `--list` | false | 列出全部 12 個月與 9 個節期 |
+| `--output` | `text` | `text` 或 `json` |
+
 ### `measure` — 度量衡與錢幣換算
 
 依 [FHL 度量衡換算頁](https://bible.fhl.net/new/measurement.html) 的六組比例表換算：`weight`（重量）、`length`（長度）、`liquid`（液體容量）、`solid`（固體容量）、`ot-money`（舊約錢幣）、`nt-money`（新約錢幣）。比例表內嵌於程式，離線可算、不需網路。`--unit` 可接受英文 slug（`talent`、`denarius`、`cubit`、`kg`）或中文名（他連得、一錢銀子、肘、公斤）；輸出該類別全部單位的換算值與出處經文。`--list` 列出全部類別與單位。
@@ -521,7 +538,7 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 
 ### `mcp` — MCP 伺服器（stdio / Streamable HTTP / SSE）
 
-啟動 [MCP（Model Context Protocol）](https://modelcontextprotocol.io/) 伺服器，將全部十三個指令（`verse`、`books`、`commentary`、`commentary-search`、`words`、`search`、`dict`、`versions`、`topic`、`apocrypha`、`apostolic-fathers`、`places`、`measure`）公開為 MCP 工具。
+啟動 [MCP（Model Context Protocol）](https://modelcontextprotocol.io/) 伺服器，將全部十四個指令（`verse`、`books`、`commentary`、`commentary-search`、`words`、`search`、`dict`、`versions`、`topic`、`apocrypha`、`apostolic-fathers`、`places`、`measure`、`calendar`）公開為 MCP 工具。
 
 | 傳輸方式 | 旗標 | 協定 | 說明 |
 |---|---|---|---|

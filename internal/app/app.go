@@ -41,6 +41,7 @@ var commands = []string{
 	"apostolic-fathers",
 	"places",
 	"measure",
+	"calendar",
 	"mcp",
 }
 
@@ -102,6 +103,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return runPlaces(ctx, args[1:], stdout, stderr, deps)
 	case "measure":
 		return runMeasure(args[1:], stdout, stderr)
+	case "calendar":
+		return runCalendar(args[1:], stdout, stderr)
 	case "mcp":
 		return runMCP(ctx, args[1:], stdout, stderr, deps)
 	default:
@@ -254,6 +257,7 @@ Commands:
   apostolic-fathers  Read/search Apostolic Fathers （使徒教父） via FHL qaf.php/seaf.php
   places       List places/objects for a verse via FHL sobj.php
   measure      Convert biblical weights, measures, and money (FHL 度量衡換算表）
+  calendar     Hebrew calendar months and feasts with scripture references
   books        List all 66 Bible book IDs and names
   commentary   Fetch commentary for a Bible verse from FHL sc.php
   commentary-search  Search commentary text by keyword via FHL ssc.php
@@ -968,6 +972,75 @@ func runVersions(args []string, stdout, stderr io.Writer) int {
 	}
 	if err := output.RenderVersions(stdout, *format, versions); err != nil {
 		fmt.Fprintf(stderr, "error: render versions: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runCalendar(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("calendar", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: fhl-bible-go calendar [--month 月份|--feast 節期|--list] [--output text|json]")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Hebrew calendar months and feasts with scripture references (static table, source: FHL MONTH T0003429).")
+		fmt.Fprintln(stderr, "Approximate Gregorian months only; no exact date conversion.")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Flags:")
+		fs.PrintDefaults()
+	}
+	month := fs.String("month", "", "Month by number 1-12, Chinese name/alias （亞筆/尼散/提斯利）, or English name")
+	feast := fs.String("feast", "", "Feast by Chinese or English name （逾越節/Passover)")
+	list := fs.Bool("list", false, "List all 12 months and 9 feasts")
+	format := fs.String("output", output.FormatText, "Output format: text or json")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return usageExitCode
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "error: calendar does not accept positional arguments")
+		fs.Usage()
+		return usageExitCode
+	}
+	if *format != output.FormatText && *format != output.FormatJSON {
+		fmt.Fprintf(stderr, "error: unsupported output format %q\n", *format)
+		return usageExitCode
+	}
+	modes := 0
+	for _, on := range []bool{*month != "", *feast != "", *list} {
+		if on {
+			modes++
+		}
+	}
+	if modes != 1 {
+		fmt.Fprintln(stderr, "error: pick exactly one of --month, --feast, or --list")
+		fs.Usage()
+		return usageExitCode
+	}
+	var months []fhl.CalendarMonth
+	var feasts []fhl.CalendarFeast
+	switch {
+	case *list:
+		months, feasts = fhl.CalendarMonths, fhl.CalendarFeasts
+	case *month != "":
+		m, err := fhl.LookupMonth(*month)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return usageExitCode
+		}
+		months = []fhl.CalendarMonth{m}
+	default:
+		f, err := fhl.LookupFeast(*feast)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return usageExitCode
+		}
+		feasts = []fhl.CalendarFeast{f}
+	}
+	if err := output.RenderCalendar(stdout, *format, months, feasts); err != nil {
+		fmt.Fprintf(stderr, "error: render calendar: %v\n", err)
 		return 1
 	}
 	return 0
