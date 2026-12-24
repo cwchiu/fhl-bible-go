@@ -40,6 +40,7 @@ var commands = []string{
 	"apocrypha",
 	"apostolic-fathers",
 	"places",
+	"measure",
 	"mcp",
 }
 
@@ -99,6 +100,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, deps Depe
 		return runApostolicFathers(ctx, args[1:], stdout, stderr, deps)
 	case "places":
 		return runPlaces(ctx, args[1:], stdout, stderr, deps)
+	case "measure":
+		return runMeasure(args[1:], stdout, stderr)
 	case "mcp":
 		return runMCP(ctx, args[1:], stdout, stderr, deps)
 	default:
@@ -250,6 +253,7 @@ Commands:
   apocrypha    Read/search apocrypha （次經） verses via FHL qsub.php/sesub.php
   apostolic-fathers  Read/search Apostolic Fathers （使徒教父） via FHL qaf.php/seaf.php
   places       List places/objects for a verse via FHL sobj.php
+  measure      Convert biblical weights, measures, and money (FHL 度量衡換算表）
   books        List all 66 Bible book IDs and names
   commentary   Fetch commentary for a Bible verse from FHL sc.php
   commentary-search  Search commentary text by keyword via FHL ssc.php
@@ -962,6 +966,69 @@ func runVersions(args []string, stdout, stderr io.Writer) int {
 	}
 	if err := output.RenderVersions(stdout, *format, versions); err != nil {
 		fmt.Fprintf(stderr, "error: render versions: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runMeasure(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("measure", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: fhl-bible-go measure --category <類別> --unit <單位> --value <數值> [--output text|json]")
+		fmt.Fprintln(stderr, "       fhl-bible-go measure --list [--output text|json]")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Convert biblical weights, measures, and money using the FHL measurement tables")
+		fmt.Fprintln(stderr, "(https://bible.fhl.net/new/measurement.html). Offline; no network needed.")
+		fmt.Fprintf(stderr, "Categories: %s\n", strings.Join(fhl.MeasureCategoryNames(), ", "))
+		fmt.Fprintln(stderr, "Unit accepts the English slug (talent, denarius, cubit, kg) or the Chinese name （他連得、一錢銀子、肘、公斤）.")
+		fmt.Fprintln(stderr)
+		fmt.Fprintln(stderr, "Flags:")
+		fs.PrintDefaults()
+	}
+	category := fs.String("category", "", "Category: "+strings.Join(fhl.MeasureCategoryNames(), ", "))
+	unit := fs.String("unit", "", "Unit slug or Chinese name (see --list)")
+	value := fs.Float64("value", 0, "Value to convert (must be positive)")
+	list := fs.Bool("list", false, "List all categories and units and return")
+	format := fs.String("output", output.FormatText, "Output format: text or json")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return usageExitCode
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "error: measure does not accept positional arguments")
+		fs.Usage()
+		return usageExitCode
+	}
+	if *format != output.FormatText && *format != output.FormatJSON {
+		fmt.Fprintf(stderr, "error: unsupported output format %q\n", *format)
+		return usageExitCode
+	}
+	if *list {
+		if *category != "" || *unit != "" || *value != 0 {
+			fmt.Fprintln(stderr, "error: --list cannot be combined with --category, --unit, or --value")
+			return usageExitCode
+		}
+		if err := output.RenderMeasureList(stdout, *format, fhl.MeasureCategories()); err != nil {
+			fmt.Fprintf(stderr, "error: render measure list: %v\n", err)
+			return 1
+		}
+		return 0
+	}
+	if *category == "" || *unit == "" {
+		fmt.Fprintln(stderr, "error: --category and --unit are required (or use --list)")
+		fs.Usage()
+		return usageExitCode
+	}
+	result, err := fhl.ConvertMeasure(*category, *unit, *value)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return usageExitCode
+	}
+	if err := output.RenderMeasure(stdout, *format, result); err != nil {
+		fmt.Fprintf(stderr, "error: render measure: %v\n", err)
 		return 1
 	}
 	return 0

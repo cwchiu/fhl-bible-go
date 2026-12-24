@@ -473,6 +473,29 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 | `--timeout` | `15s` | 整個請求的期限。 |
 | `--verbose` | false | 將除錯日誌輸出到 stderr。 |
 
+### `measure` — 度量衡與錢幣換算
+
+依 [FHL 度量衡換算頁](https://bible.fhl.net/new/measurement.html) 的六組比例表換算：`weight`（重量）、`length`（長度）、`liquid`（液體容量）、`solid`（固體容量）、`ot-money`（舊約錢幣）、`nt-money`（新約錢幣）。比例表內嵌於程式，離線可算、不需網路。`--unit` 可接受英文 slug（`talent`、`denarius`、`cubit`、`kg`）或中文名（他連得、一錢銀子、肘、公斤）；輸出該類別全部單位的換算值與出處經文。`--list` 列出全部類別與單位。
+
+```powershell
+# 二十兩銀子：200 一錢銀子（denarius）= 2 錠銀子（mina）
+.\fhl-bible-go.exe measure --category nt-money --unit denarius --value 200
+
+# 1 他連得（重量）= 34 公斤；中文單位名也可以
+.\fhl-bible-go.exe measure --category weight --unit 他連得 --value 1
+
+# 列出全部類別與單位
+.\fhl-bible-go.exe measure --list
+```
+
+| 旗標 | 預設值 | 說明 |
+|---|---|---|
+| `--category` | 必填 | `weight`／`length`／`liquid`／`solid`／`ot-money`／`nt-money`。 |
+| `--unit` | 必填 | 單位 slug 或中文名（見 `--list`）。 |
+| `--value` | 必填 | 要換算的數值（須為正數）。 |
+| `--list` | false | 列出全部類別與單位後結束（不可與其他旗標併用）。 |
+| `--output` | `text` | `text` 或 `json`（JSON 含 `conversions` 與 `source_refs`）。 |
+
 ### `versions` — 譯本清單
 
 列出 [FHL 首頁](https://bible.fhl.net/index.html) 上的 94 個譯本代碼，依類別分組（中文譯本、珍本、英文、原文、台語、客語、原住民族語、外語），並附 `org` 別名。這些代碼可作為 `verse`／`search` 的 `--version` 使用。珍本或不完整的譯本照原樣列出；查詢其未收錄的書卷時，會回傳一般的查無資料結果。
@@ -495,7 +518,7 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 
 ### `mcp` — MCP 伺服器（stdio / Streamable HTTP / SSE）
 
-啟動 [MCP（Model Context Protocol）](https://modelcontextprotocol.io/) 伺服器，將全部十二個指令（`verse`、`books`、`commentary`、`commentary-search`、`words`、`search`、`dict`、`versions`、`topic`、`apocrypha`、`apostolic-fathers`、`places`）公開為 MCP 工具。
+啟動 [MCP（Model Context Protocol）](https://modelcontextprotocol.io/) 伺服器，將全部十三個指令（`verse`、`books`、`commentary`、`commentary-search`、`words`、`search`、`dict`、`versions`、`topic`、`apocrypha`、`apostolic-fathers`、`places`、`measure`）公開為 MCP 工具。
 
 | 傳輸方式 | 旗標 | 協定 | 說明 |
 |---|---|---|---|

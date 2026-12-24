@@ -472,6 +472,29 @@ Text output shows each record's Chinese/English/modern names, a `[地點]`/`[物
 | `--timeout` | `15s` | Whole-request deadline. |
 | `--verbose` | false | Debug logs to stderr. |
 
+### `measure` — weights, measures, and money conversion （度量衡換算）
+
+Convert using the six ratio tables from the [FHL measurement page](https://bible.fhl.net/new/measurement.html): `weight`, `length`, `liquid`, `solid`, `ot-money`, and `nt-money`. The tables are embedded, so conversion works offline with no network call. `--unit` accepts the English slug (`talent`, `denarius`, `cubit`, `kg`) or the Chinese name （他連得、一錢銀子、肘、公斤）; output lists the value in every unit of the category plus the source verse references. `--list` enumerates all categories and units.
+
+```powershell
+# 200 denarii = 2 minas
+.\fhl-bible-go.exe measure --category nt-money --unit denarius --value 200
+
+# 1 talent (weight) = 34 kg; Chinese unit names also work
+.\fhl-bible-go.exe measure --category weight --unit 他連得 --value 1
+
+# List all categories and units
+.\fhl-bible-go.exe measure --list
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `--category` | required | `weight` / `length` / `liquid` / `solid` / `ot-money` / `nt-money`. |
+| `--unit` | required | Unit slug or Chinese name (see `--list`). |
+| `--value` | required | Value to convert (must be positive). |
+| `--list` | false | List all categories and units and return (cannot combine with other flags). |
+| `--output` | `text` | `text` or `json` (JSON includes `conversions` and `source_refs`). |
+
 ### `versions` — list Bible translations （譯本清單）
 
 List the 94 translation version codes from the [FHL homepage](https://bible.fhl.net/index.html), grouped by category （中文譯本、珍本、英文、原文、台語、客語、原住民族語、外語）, plus the `org` alias. Use these codes as `--version` for `verse`/`search`. Rare or partial translations are listed as-is; querying a book they do not contain returns the usual not-found result.
@@ -494,7 +517,7 @@ List the 94 translation version codes from the [FHL homepage](https://bible.fhl.
 
 ### `mcp` — MCP server (stdio / Streamable HTTP / SSE)
 
-Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all twelve commands (`verse`, `books`, `commentary`, `commentary-search`, `words`, `search`, `dict`, `versions`, `topic`, `apocrypha`, `apostolic-fathers`, `places`) as MCP tools.
+Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server that exposes all thirteen commands (`verse`, `books`, `commentary`, `commentary-search`, `words`, `search`, `dict`, `versions`, `topic`, `apocrypha`, `apostolic-fathers`, `places`, `measure`) as MCP tools.
 
 | Transport | Flag | Protocol | Description |
 |---|---|---|---|
