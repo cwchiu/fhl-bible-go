@@ -94,6 +94,8 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 
 ### `commentary` — 查詢經文註釋
 
+可一次指定多個註釋來源對照（`--source 1,2,3,4`，含串珠）；省略 `--source` 只回預設來源 `3`（信望愛站註釋），多來源對照請明示。`--list-sources` 列出全部 7 個來源。
+
 ```powershell
 # 創世記 1:10 的註釋
 .\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10
@@ -110,8 +112,8 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 # 僅串珠（來源 4 = 串珠）
 .\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 2 --source 4
 
-# 多個來源
-.\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10 --source 3,4
+# 多來源對照（1,2,3,4 含串珠；省略 --source 只回預設來源 3）
+.\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10 --source 1,2,3,4
 ```
 
 | 旗標 | 預設值 | 說明 |
@@ -119,8 +121,8 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 | `--book` | 必填 | 聖經書卷 ID（1–66）。ID 請用 `books` 指令查詢。 |
 | `--chapter` | 必填 | 章號。 |
 | `--verse` | `0` | 節號（`0` = 整章段落）。 |
-| `--source` | （預設集合） | 註釋來源 ID，以逗號分隔（例如 `3,4`；`4` = 串珠）。 |
-| `--list-sources` | false | 列出有效的註釋來源後結束（不可與其他位置旗標併用）。 |
+| `--source` | `3` | 註釋來源 ID，以逗號分隔，可多個對照（例如 `1,2,3,4`；`4` = 串珠）；省略只回預設來源 `3`（信望愛站註釋）。 |
+| `--list-sources` | false | 列出全部 7 個有效的註釋來源後結束（不可與其他位置旗標併用）。 |
 | `--simplified` | false | 簡體中文。 |
 | `--output` | `text` | `text` 或 `json`。 |
 | `--timeout` | `15s` | 整個請求的期限。 |
@@ -592,7 +594,7 @@ curl -X POST http://localhost:10000/mcp \
 |---|---|
 | `verse` | 取得聖經經文。參數：`book`+`chapter`（+`verse`?、`version`?、`simplified`?、`strong`?）或 `ref`?（參照字串，例如 `約 3:16`；與 book/chapter/verse/strong/simplified 互斥） |
 | `books` | 列出全部 66 卷書。無必要參數。 |
-| `commentary` | 取得經文註釋。參數：`book`（int）、`chapter`（int）、`verse`?（int，預設 0）、`sources`?（int 陣列，例如 `[4]` = 串珠）、`list_sources`?（bool，以 JSON 列出有效來源）、`simplified`?（bool） |
+| `commentary` | 取得經文註釋。參數：`book`（int）、`chapter`（int）、`verse`?（int，預設 0）、`sources`?（int 陣列，可多個對照例如 `[1,2,3,4]`，`4` = 串珠；省略只回預設來源 `3`）、`list_sources`?（bool，以 JSON 列出有效來源）、`simplified`?（bool） |
 | `words` | 取得原文逐字分析。參數：`book`（int）、`chapter`（int）、`verse`（int，必要）、`simplified`?（bool） |
 | `search` | 以關鍵字或 Strong's number（原文編號）搜尋經文；回傳 JSON（含 `total_count`／`offset`／`limit`／`has_more`／`truncated` metadata，`count_only` 附 `count_method`）。參數：`query`（string，必要）、`orig`?（`keyword`/`greek`/`hebrew`）、`version`?（string，預設 `unv`）、`range`?（`all`/`nt`/`ot`）、`from_book`?/`to_book`?（int）、`limit`?（int，預設 100）、`offset`?（int）、`count_only`?/`index_only`?/`simplified`?（bool）、聚合 `count_by_book`?/`count_by_chapter`?（bool）、`top_books`?/`top_chapters`?（int，排名用不回經文） |
 | `dict` | 以 Strong's number（原文編號）取得字典詞條，或以關鍵字反查（JSON）。參數：`sn`?（string，建議 `G26`/`H26`，或 int）、`keyword`?（string，與 `sn` 互斥，無 `simplified`）、`limit`?（int，每個段落，預設 50）、`testament`?（`nt`/`ot`）、`top`?（int，詞頻清單，預設 200，上限 1000，與 `sn`/`keyword` 互斥）、`simplified`?（bool，僅 sn 模式） |
