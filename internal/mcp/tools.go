@@ -256,6 +256,19 @@ func (ts *toolSet) list() []tool {
 			},
 		},
 		{
+			Name:        "measure",
+			Description: "Convert biblical weights, measures, and money using the FHL measurement tables (https://bible.fhl.net/new/measurement.html); offline, no upstream call. category is one of weight, length, liquid, solid, ot-money, nt-money. unit accepts the English slug (talent, denarius, cubit, kg) or the Chinese name （他連得、一錢銀子、肘、公斤）; set list=true to enumerate every category and unit instead of converting (cannot combine with category/unit/value). Returns JSON with the value expressed in every unit of the category plus source_refs. Example: category=nt-money, unit=denarius, value=200 gives mina=2 （二十兩銀子 = 二錠銀子）.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"category": map[string]any{"type": "string", "description": "Conversion table", "enum": fhl.MeasureCategoryNames()},
+					"unit":     map[string]any{"type": "string", "description": "Unit slug or Chinese name, e.g. denarius or 一錢銀子 (see list=true)"},
+					"value":    map[string]any{"type": "number", "description": "Value to convert (must be positive)"},
+					"list":     map[string]any{"type": "boolean", "description": "List all categories and units and return; cannot combine with category/unit/value"},
+				},
+			},
+		},
+		{
 			Name:        "versions",
 			Description: "List Bible translation version codes with names and categories (中文譯本, 珍本, 英文, 原文, 台語, 客語, 原住民族語, 外語). Returns JSON. Use the codes as the version argument of verse/search.",
 			InputSchema: map[string]any{
@@ -300,6 +313,8 @@ func (ts *toolSet) call(ctx context.Context, name string, args json.RawMessage) 
 		return ts.callApostolicFathers(reqCtx, args)
 	case "places":
 		return ts.callPlaces(reqCtx, args)
+	case "measure":
+		return ts.callMeasure(args)
 	case "versions":
 		return ts.callVersions(args)
 	default:
@@ -1247,6 +1262,43 @@ func (ts *toolSet) callPlaces(ctx context.Context, raw json.RawMessage) ([]textC
 	}
 	var buf bytes.Buffer
 	if err := output.RenderPlaces(&buf, output.FormatJSON, resp, a.SitesOnly); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
+}
+
+// --- measure ---
+
+type measureArgs struct {
+	Category string  `json:"category"`
+	Unit     string  `json:"unit"`
+	Value    float64 `json:"value"`
+	List     bool    `json:"list"`
+}
+
+func (ts *toolSet) callMeasure(raw json.RawMessage) ([]textContent, bool) {
+	var a measureArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	var buf bytes.Buffer
+	if a.List {
+		if a.Category != "" || a.Unit != "" || a.Value != 0 {
+			return errorContent("list cannot be combined with category, unit, or value"), true
+		}
+		if err := output.RenderMeasureList(&buf, output.FormatJSON, fhl.MeasureCategories()); err != nil {
+			return errorContent("render: " + err.Error()), true
+		}
+		return []textContent{{Type: "text", Text: buf.String()}}, false
+	}
+	if a.Category == "" || a.Unit == "" {
+		return errorContent("category and unit are required (or set list=true)"), true
+	}
+	result, err := fhl.ConvertMeasure(a.Category, a.Unit, a.Value)
+	if err != nil {
+		return errorContent(err.Error()), true
+	}
+	if err := output.RenderMeasure(&buf, output.FormatJSON, result); err != nil {
 		return errorContent("render: " + err.Error()), true
 	}
 	return []textContent{{Type: "text", Text: buf.String()}}, false
