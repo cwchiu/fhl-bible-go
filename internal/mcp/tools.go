@@ -257,6 +257,18 @@ func (ts *toolSet) list() []tool {
 			},
 		},
 		{
+			Name:        "calendar",
+			Description: "Hebrew calendar: 12 months (number, Chinese name/aliases e.g. 亞筆=尼散， English name, approximate Gregorian month, feasts, scripture refs) and 9 feasts （逾越節 Passover, 除酵節， 初熟節， 七七節， 吹角節， 贖罪日， 住棚節， 普珥節， 修殿節） with dates and scripture references. Static table curated from FHL MONTH topic T0003429. Approximate Gregorian months only (lunar drift); no exact date conversion and no event dating. Pick month, feast, or list=true. Returns JSON.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"month": map[string]any{"type": []string{"string", "integer"}, "description": "Month: 1-12, Chinese name/alias （亞筆/尼散/提斯利）, or English name (Abib/Nisan)"},
+					"feast": map[string]any{"type": "string", "description": "Feast name, Chinese or English （逾越節/Passover)"},
+					"list":  map[string]any{"type": "boolean", "description": "List all 12 months and 9 feasts"},
+				},
+			},
+		},
+		{
 			Name:        "measure",
 			Description: "Convert biblical weights, measures, and money using the FHL measurement tables (https://bible.fhl.net/new/measurement.html); offline, no upstream call. category is one of weight, length, liquid, solid, ot-money, nt-money. unit accepts the English slug (talent, denarius, cubit, kg) or the Chinese name （他連得、一錢銀子、肘、公斤）; set list=true to enumerate every category and unit instead of converting (cannot combine with category/unit/value). Returns JSON with the value expressed in every unit of the category plus source_refs. Example: category=nt-money, unit=denarius, value=200 gives mina=2 （二十兩銀子 = 二錠銀子）.",
 			InputSchema: map[string]any{
@@ -314,6 +326,8 @@ func (ts *toolSet) call(ctx context.Context, name string, args json.RawMessage) 
 		return ts.callApostolicFathers(reqCtx, args)
 	case "places":
 		return ts.callPlaces(reqCtx, args)
+	case "calendar":
+		return ts.callCalendar(args)
 	case "measure":
 		return ts.callMeasure(args)
 	case "versions":
@@ -1295,6 +1309,64 @@ type measureArgs struct {
 	Unit     string  `json:"unit"`
 	Value    float64 `json:"value"`
 	List     bool    `json:"list"`
+}
+
+type calendarArgs struct {
+	Month json.RawMessage `json:"month"`
+	Feast string          `json:"feast"`
+	List  bool            `json:"list"`
+}
+
+func (ts *toolSet) callCalendar(raw json.RawMessage) ([]textContent, bool) {
+	var a calendarArgs
+	if err := json.Unmarshal(orEmpty(raw), &a); err != nil {
+		return errorContent("invalid arguments: " + err.Error()), true
+	}
+	monthQuery := ""
+	if len(a.Month) > 0 && string(a.Month) != "null" {
+		var s string
+		if err := json.Unmarshal(a.Month, &s); err == nil {
+			monthQuery = s
+		} else {
+			var n int
+			if err := json.Unmarshal(a.Month, &n); err != nil {
+				return errorContent("month must be a string or integer"), true
+			}
+			monthQuery = fmt.Sprint(n)
+		}
+	}
+	modes := 0
+	for _, on := range []bool{monthQuery != "", a.Feast != "", a.List} {
+		if on {
+			modes++
+		}
+	}
+	if modes != 1 {
+		return errorContent("pick exactly one of month, feast, or list=true"), true
+	}
+	var months []fhl.CalendarMonth
+	var feasts []fhl.CalendarFeast
+	switch {
+	case a.List:
+		months, feasts = fhl.CalendarMonths, fhl.CalendarFeasts
+	case monthQuery != "":
+		m, err := fhl.LookupMonth(monthQuery)
+		if err != nil {
+			return errorContent(err.Error()), true
+		}
+		months = []fhl.CalendarMonth{m}
+	default:
+		f, err := fhl.LookupFeast(a.Feast)
+		if err != nil {
+			return errorContent(err.Error()), true
+		}
+		feasts = []fhl.CalendarFeast{f}
+	}
+	var buf bytes.Buffer
+	if err := output.RenderCalendar(&buf, output.FormatJSON, months, feasts); err != nil {
+		return errorContent("render: " + err.Error()), true
+	}
+	return []textContent{{Type: "text", Text: buf.String()}}, false
 }
 
 func (ts *toolSet) callMeasure(raw json.RawMessage) ([]textContent, bool) {
