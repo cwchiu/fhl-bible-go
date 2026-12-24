@@ -95,6 +95,8 @@ Available `--version` codes (run `verse --help` to see the full list):
 
 ### `commentary` — fetch verse commentary
 
+Multiple commentary sources can be compared in one call (`--source 1,2,3,4`, including cross-references); omitting `--source` returns only the default source `3` (信望愛站註釋), so pass `--source` explicitly for multi-source comparison. `--list-sources` lists all 7 sources.
+
 ```powershell
 # Commentary for Genesis 1:10
 .\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10
@@ -111,8 +113,8 @@ Available `--version` codes (run `verse --help` to see the full list):
 # Cross-references only (source 4 = 串珠)
 .\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 2 --source 4
 
-# Multiple sources
-.\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10 --source 3,4
+# Multi-source comparison (1,2,3,4 incl. cross-references; omitting --source returns default source 3 only)
+.\fhl-bible-go.exe commentary --book 1 --chapter 1 --verse 10 --source 1,2,3,4
 ```
 
 | Flag | Default | Description |
@@ -120,8 +122,8 @@ Available `--version` codes (run `verse --help` to see the full list):
 | `--book` | required | Bible book ID (1–66). Use `books` command for IDs. |
 | `--chapter` | required | Chapter number. |
 | `--verse` | `0` | Verse number (`0` = whole chapter section). |
-| `--source` | (default set) | Commentary source IDs, comma-separated (e.g. `3,4`; `4` = 串珠). |
-| `--list-sources` | false | List valid commentary sources and exit (cannot combine with other location flags). |
+| `--source` | `3` | Commentary source IDs, comma-separated; multiple allowed for comparison (e.g. `1,2,3,4`; `4` = 串珠); omitting returns default source `3` (信望愛站註釋) only. |
+| `--list-sources` | false | List all 7 valid commentary sources and exit (cannot combine with other location flags). |
 | `--simplified` | false | Simplified Chinese. |
 | `--output` | `text` | `text` or `json`. |
 | `--timeout` | `15s` | Whole-request deadline. |
@@ -591,7 +593,7 @@ On Windows, use the full path:
 |---|---|
 | `verse` | Fetch Bible verses. Args: `book`+`chapter` (+`verse`?, `version`?, `simplified`?, `strong`?) or `ref`? (reference string like `約 3:16`; mutually exclusive with book/chapter/verse/strong/simplified) |
 | `books` | List all 66 books. No required args. |
-| `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `sources`? (int array, e.g. `[4]` = 串珠), `list_sources`? (bool, list valid sources as JSON), `simplified`? (bool) |
+| `commentary` | Fetch verse commentary. Args: `book` (int), `chapter` (int), `verse`? (int, default 0), `sources`? (int array; multiple allowed for comparison, e.g. `[1,2,3,4]`, `4` = 串珠; omitting returns default source `3` only), `list_sources`? (bool, list valid sources as JSON), `simplified`? (bool) |
 | `words` | Fetch original-language word analysis. Args: `book` (int), `chapter` (int), `verse` (int, required), `simplified`? (bool) |
 | `search` | Search verses by keyword or Strong's number; returns JSON (with `total_count`/`offset`/`limit`/`has_more`/`truncated` metadata; `count_only` adds `count_method`). Args: `query` (string, required), `orig`? (`keyword`/`greek`/`hebrew`), `version`? (string, default `unv`), `range`? (`all`/`nt`/`ot`), `from_book`?/`to_book`? (int), `limit`? (int, default 100), `offset`? (int), `count_only`?/`index_only`?/`simplified`? (bool), aggregate `count_by_book`?/`count_by_chapter`? (bool), `top_books`?/`top_chapters`? (int, ranking without verse text) |
 | `dict` | Fetch dictionary entry by Strong's number, or reverse-lookup by keyword (JSON). Args: `sn`? (string `G26`/`H26` preferred, or int), `keyword`? (string, mutually exclusive with `sn`, no `simplified`), `limit`? (int, per section, default 50), `testament`? (`nt`/`ot`), `top`? (int, frequency word list, default 200, max 1000, mutually exclusive with `sn`/`keyword`), `simplified`? (bool, sn mode only) |
