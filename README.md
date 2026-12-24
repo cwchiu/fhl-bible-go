@@ -450,7 +450,7 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 
 透過 FHL 的 `sobj.php` API，列出某節經文中提到的地點/物件，並附座標。`--book` 可接受書卷 ID（1–66）、中文簡稱、英文名稱或 FHL 縮寫（例如 `8`、`得` 或 `Ruth`）；省略 `--verse` 則為整章（`--verse` 也可接受 `1-3` 或 `1,2` 等範圍／清單）。
 
-文字輸出會顯示每筆紀錄的中文／英文／現代名稱、`[地點]`／`[物件]` 標記、第一個座標（河流等折線會標示 `（路線，共 N 點）`）、`exp5` 說明，以及有照片／影音時的 `[有照片/影音]` 標記（`has_collect=1`）。JSON 輸出會原樣保留每個欄位，包括完整的 `objpath`。使用 `--sites-only` 可隱藏物件（`is_site=0`），只列出地點。某節經文若沒有地點/物件，會印出查無資料的訊息並以 0 結束。
+文字輸出會顯示每筆紀錄的中文／英文／現代名稱、`[地點]`／`[物件]` 標記、第一個座標（河流等折線會標示 `（路線，共 N 點）`）、`exp5` 說明，以及有照片／影音時的 `[有照片/影音]` 標記（`has_collect=1`）。JSON 輸出會原樣保留每個欄位，包括完整的 `objpath`，並為每筆加上衍生的 `detail_url` 深連結（FHL 物件詳情頁；`has_collect=1` 時照片與收藏說明在該頁）。用 `--detail <id或名稱>` 可抓單一地點的詳情頁轉成 markdown 回傳（上限 8000 字元、截斷會標示、註明來源）。使用 `--sites-only` 可隱藏物件（`is_site=0`），只列出地點。某節經文若沒有地點/物件，會印出查無資料的訊息並以 0 結束。
 
 ```powershell
 # 路得記 1:2 的地點/物件（以 ID 指定書卷；得或 Ruth 也可以）
@@ -468,6 +468,7 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 | `--book` | 必填 | 書卷 ID（1–66）、中文簡稱、英文名稱或 FHL 縮寫（例如 `8`／`得`／`Ruth`）。 |
 | `--chapter` | 必填 | 章號。 |
 | `--verse` | （整章） | 節的表示式：`2`、`1-3` 或 `1,2`。 |
+| `--detail` | （無） | 抓單一地點詳情頁轉 markdown，以 id 或名稱指定（例如 `2` 或 `伯利恆`）。 |
 | `--sites-only` | false | 只列出地點（`is_site=1`），隱藏物件。 |
 | `--output` | `text` | `text` 或 `json`（JSON 保留完整的 `objpath` 與所有欄位）。 |
 | `--timeout` | `15s` | 整個請求的期限。 |
@@ -576,7 +577,7 @@ curl -X POST http://localhost:10000/mcp \
 | `topic` | 查詢 Torrey/Nave 主題詞條（JSON `{total, offset, limit, record}`）。參數：`query`?（string）、`id`?（int）、`list`?（bool）三者恰一；`book`?（`torrey-en`/`naves-en`/`torrey-zh` 預設/`naves-zh`/`all`）、`limit`?（int，預設 10，或使用 list 時為全部，0 = 全部）、`offset`?（int）、`index_only`?/`count_only`?/`simplified`?（bool）、聚合 `count_by_book`?/`count_by_chapter`?（bool）、`top_books`?/`top_chapters`?（int） |
 | `apocrypha` | 讀取/搜尋次經經文（JSON）。參數：`list_books`?（bool）、`book`?（string：簡稱/全名/engs，例如 `馬一`/`瑪喀比傳上卷`/`1Mc`；工具說明列出全部 15 卷）搭配 `chapter`（int）與 `verse`?（`1`/`1-5`）、或 `query`?（string）三者恰一；`from_book`?/`to_book`?（string，搜尋範圍）、`limit`?（int，預設 50）、`offset`?（int）、`index_only`?/`count_only`?/`simplified`?（bool，僅搜尋）、聚合 `count_by_book`?/`count_by_chapter`?（bool）、`top_books`?/`top_chapters`?（int）、`version`?（`c1933` 預設/`chdc`，移除 HTML） |
 | `apostolic_fathers` | 讀取/搜尋使徒教父著作（JSON）。參數：`list_books`?（bool）、`book`?（string：全名/engs，例如 `革利免一書`/`1 Clem.`；工具說明列出全部 17 部）搭配 `chapter`（int）與 `verse`?（`1`/`1-5`）、或 `query`?（string）三者恰一；`from_book`?/`to_book`?（string，搜尋範圍）、`limit`?（int，預設 50）、`offset`?（int）、`index_only`?/`count_only`?/`simplified`?（bool） |
-| `places` | 透過 sobj.php 列出經文中的地點/物件（JSON，完整 `objpath`）。參數：`book`（int ID 1–66 或 string 簡稱/英文/engs，例如 `8`/`得`/`Ruth`，必要）、`chapter`（int，必要）、`verse`?（`2`/`1-3`/`1,2`；省略表示整章）、`sites_only`?（bool，隱藏物件） |
+| `places` | 透過 sobj.php 列出經文中的地點/物件（JSON，完整 `objpath`）。參數：`book`（int ID 1–66 或 string 簡稱/英文/engs，例如 `8`/`得`/`Ruth`，必要）、`chapter`（int，必要）、`verse`?（`2`/`1-3`/`1,2`；省略表示整章）、`sites_only`?（bool，隱藏物件）、`detail`?（string，單一地點 id/名稱，抓詳情頁 markdown）；每筆含 `detail_url` |
 | `versions` | 以 JSON 列出 94 個譯本代碼及其名稱/分類。參數：`category`?（string） |
 
 ### `--version` — 顯示程式版本

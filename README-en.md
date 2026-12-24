@@ -58,6 +58,7 @@ Precompiled archives are also attached to each
 | `--book` | required | Bible book ID (1–66). 1=Genesis, 66=Revelation. |
 | `--chapter` | required | Chapter number. |
 | `--verse` | (whole chapter) | Verse expression: `1`, `1-5`, `1,5,6`, `1-2,5,8-3`. |
+| `--detail` | (none) | Fetch one place detail page as markdown, by id or name (e.g. `2` or `伯利恆`). |
 | `--ref` | — | Reference string via qsb.php, e.g. `約 3:16`, `John 3:16-18`, `創 1:1;約 3:16`. Cannot combine with `--book`/`--chapter`/`--verse`/`--strong`/`--simplified` (simplified Chinese not supported). Chinese full names (約翰福音) and English abbreviations (Jn) are not supported. The variant character 啓 is normalized to 啟 automatically (e.g. `啓 3:1` works). |
 | `--version` | `nstrunv` | FHL translation code (94 versions; run `versions` for the full categorized list). |
 | `--strong` | false | Include Strong's numbers. |
@@ -449,7 +450,7 @@ The 17 works (`--list-books` prints the same table):
 
 List the places and objects mentioned in a verse via the FHL `sobj.php` API, with coordinates. `--book` accepts a book ID (1–66), Chinese abbreviation, English name, or FHL abbreviation (e.g. `8`, `得`, or `Ruth`); omit `--verse` for the whole chapter (`--verse` also accepts ranges/lists like `1-3` or `1,2`).
 
-Text output shows each record's Chinese/English/modern names, a `[地點]`/`[物件]` marker, the first coordinate (polylines such as rivers are marked `（路線，共 N 點）`), the `exp5` description, and a `[有照片/影音]` marker when photos/media exist (`has_collect=1`). JSON output preserves every field verbatim, including the full `objpath`. Use `--sites-only` to hide objects (`is_site=0`) and list only places. A verse with no places/objects prints a not-found message and exits 0.
+Text output shows each record's Chinese/English/modern names, a `[地點]`/`[物件]` marker, the first coordinate (polylines such as rivers are marked `（路線，共 N 點）`), the `exp5` description, and a `[有照片/影音]` marker when photos/media exist (`has_collect=1`). JSON output preserves every field verbatim, including the full `objpath`, and adds a derived `detail_url` deep link per record (FHL object detail page; when `has_collect=1`, photos and collected descriptions are there). Use `--detail <id-or-name>` to fetch one place's detail page as markdown (8000-rune cap, truncation flagged, source cited). Use `--sites-only` to hide objects (`is_site=0`) and list only places. A verse with no places/objects prints a not-found message and exits 0.
 
 ```powershell
 # Places/objects in Ruth 1:2 (book by ID; 得 or Ruth also work)
@@ -575,7 +576,7 @@ On Windows, use the full path:
 | `topic` | Look up Torrey/Nave topical entries (JSON `{total, offset, limit, record}`). Args: exactly one of `query`? (string), `id`? (int), `list`? (bool); `book`? (`torrey-en`/`naves-en`/`torrey-zh` default/`naves-zh`/`all`), `limit`? (int, default 10 or all with list, 0 = all), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool), aggregate `count_by_book`?/`count_by_chapter`? (bool), `top_books`?/`top_chapters`? (int) |
 | `apocrypha` | Read/search apocrypha （次經） verses (JSON). Args: exactly one of `list_books`? (bool), `book`? (string: 簡稱/全名/engs, e.g. `馬一`/`瑪喀比傳上卷`/`1Mc`; the tool description lists all 15) with `chapter` (int) and `verse`? (`1`/`1-5`), or `query`? (string); `from_book`?/`to_book`? (string, search range), `limit`? (int, default 50), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool, search only), aggregate `count_by_book`?/`count_by_chapter`? (bool), `top_books`?/`top_chapters`? (int), `version`? (`c1933` default/`chdc`, HTML stripped) |
 | `apostolic_fathers` | Read/search Apostolic Fathers （使徒教父著作） (JSON). Args: exactly one of `list_books`? (bool), `book`? (string: 全名/engs, e.g. `革利免一書`/`1 Clem.`; the tool description lists all 17) with `chapter` (int) and `verse`? (`1`/`1-5`), or `query`? (string); `from_book`?/`to_book`? (string, search range), `limit`? (int, default 50), `offset`? (int), `index_only`?/`count_only`?/`simplified`? (bool) |
-| `places` | List places/objects in a verse via sobj.php (JSON, full `objpath`). Args: `book` (int ID 1–66 or string 簡稱/English/engs, e.g. `8`/`得`/`Ruth`, required), `chapter` (int, required), `verse`? (`2`/`1-3`/`1,2`; omit for whole chapter), `sites_only`? (bool, hide objects) |
+| `places` | List places/objects in a verse via sobj.php (JSON, full `objpath`). Args: `book` (int ID 1–66 or string 簡稱/English/engs, e.g. `8`/`得`/`Ruth`, required), `chapter` (int, required), `verse`? (`2`/`1-3`/`1,2`; omit for whole chapter), `sites_only`? (bool, hide objects), `detail`? (string, one place id/name, fetch detail markdown); each record includes `detail_url` |
 | `versions` | List 94 translation version codes with names/categories as JSON. Args: `category`? (string) |
 
 ### `--version` — show program version

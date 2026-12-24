@@ -17,6 +17,11 @@ func RenderPlaces(writer io.Writer, format string, response fhl.SObjResponse, si
 	if sitesOnly {
 		response = filterSites(response)
 	}
+	for i := range response.Records {
+		if response.Records[i].DetailURL == "" {
+			response.Records[i].DetailURL = fhl.PlaceDetailURL(int(response.Records[i].ID))
+		}
+	}
 	switch format {
 	case FormatText:
 		return renderPlacesText(writer, response)
@@ -96,6 +101,9 @@ func placeLine(rec fhl.PlaceRec) string {
 	if rec.HasCollect != 0 {
 		b.WriteString(" [有照片/影音]")
 	}
+	if url := fhl.PlaceDetailURL(int(rec.ID)); url != "" {
+		fmt.Fprintf(&b, " 詳情：%s", url)
+	}
 	return b.String()
 }
 
@@ -128,4 +136,20 @@ func objPathPoints(objPath string) []string {
 		points = append(points, numbers[i]+","+numbers[i+1])
 	}
 	return points
+}
+
+// RenderPlaceDetail writes a detail page markdown result.
+func RenderPlaceDetail(writer io.Writer, format string, detail fhl.PlaceDetail) error {
+	switch format {
+	case FormatText:
+		_, err := fmt.Fprintf(writer, "來源：%s\n\n%s\n", detail.Source, detail.Markdown)
+		if err == nil && detail.Truncated {
+			_, err = fmt.Fprintln(writer, "\n（內容已截斷，完整內容見來源連結）")
+		}
+		return err
+	case FormatJSON:
+		return encodeJSON(writer, detail)
+	default:
+		return fmt.Errorf("unsupported output format %q", format)
+	}
 }

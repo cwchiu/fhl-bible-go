@@ -83,6 +83,9 @@ func (c *PlacesClient) FetchPlaces(ctx context.Context, query SObjQuery) (SObjRe
 	if result.Records == nil {
 		result.Records = []PlaceRec{}
 	}
+	for i := range result.Records {
+		result.Records[i].DetailURL = PlaceDetailURL(int(result.Records[i].ID))
+	}
 	if err := ValidateSObjResponse(result); err != nil {
 		return SObjResponse{}, err
 	}

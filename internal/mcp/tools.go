@@ -243,7 +243,7 @@ func (ts *toolSet) list() []tool {
 		},
 		{
 			Name:        "places",
-			Description: "List places and objects mentioned in a verse via FHL sobj.php. Returns JSON with the full objpath coordinates (single lat,lon point, polyline for rivers/routes, empty for objects). Set sites_only=true to hide objects (is_site=0) and list only places. Omit verse for the whole chapter.",
+			Description: "List places and objects mentioned in a verse via FHL sobj.php. Returns JSON with the full objpath coordinates (single lat,lon point, polyline for rivers/routes, empty for objects) and a detail_url deep link per record; when has_collect=1, photos and collected descriptions are on that detail page. Set detail to one record id or name from the result to fetch its detail page as markdown (truncated, source cited). Set sites_only=true to hide objects (is_site=0) and list only places. Omit verse for the whole chapter.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -251,6 +251,7 @@ func (ts *toolSet) list() []tool {
 					"chapter":    map[string]any{"type": "integer", "description": "Chapter number (required)"},
 					"verse":      map[string]any{"type": "string", "description": "Verse expression: '2', '1-3', or '1,2' (omit for whole chapter)"},
 					"sites_only": map[string]any{"type": "boolean", "description": "Only list places (is_site=1), hiding objects (default false)"},
+					"detail":     map[string]any{"type": "string", "description": "Fetch one place detail page as markdown, selected by id or name from this result (e.g. \"2\" or \"伯利恆\")"},
 				},
 				"required": []string{"book", "chapter"},
 			},
@@ -1218,6 +1219,7 @@ type placesArgs struct {
 	Chapter   int     `json:"chapter"`
 	Verse     string  `json:"verse"`
 	SitesOnly bool    `json:"sites_only"`
+	Detail    string  `json:"detail"`
 }
 
 func (ts *toolSet) callPlaces(ctx context.Context, raw json.RawMessage) ([]textContent, bool) {
@@ -1244,6 +1246,25 @@ func (ts *toolSet) callPlaces(ctx context.Context, raw json.RawMessage) ([]textC
 	resp, err := fetcher.FetchPlaces(ctx, query)
 	if err != nil {
 		return errorContent(err.Error()), true
+	}
+	if a.Detail != "" {
+		rec, err := fhl.MatchPlaceDetail(resp.Records, a.Detail)
+		if err != nil {
+			return errorContent(err.Error()), true
+		}
+		df, ok := fetcher.(fhl.PlaceDetailFetcher)
+		if !ok {
+			df = fhl.NewPlacesClient(nil)
+		}
+		d, err := df.FetchPlaceDetail(ctx, int(rec.ID))
+		if err != nil {
+			return errorContent(err.Error()), true
+		}
+		var buf bytes.Buffer
+		if err := output.RenderPlaceDetail(&buf, output.FormatJSON, d); err != nil {
+			return errorContent("render: " + err.Error()), true
+		}
+		return []textContent{{Type: "text", Text: buf.String()}}, false
 	}
 	var buf bytes.Buffer
 	if err := output.RenderPlaces(&buf, output.FormatJSON, resp, a.SitesOnly); err != nil {

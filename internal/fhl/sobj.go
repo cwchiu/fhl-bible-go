@@ -54,6 +54,7 @@ type PlaceRec struct {
 	IsSite     FlexibleInt     `json:"is_site"`     // 1 = place, 0 = object
 	HasCollect FlexibleInt     `json:"has_collect"` // 1 = has photos/media
 	Related    json.RawMessage `json:"related,omitempty"`
+	DetailURL  string          `json:"detail_url,omitempty"` // derived deep link to detail page (photos/descriptions)
 }
 
 // FlexibleInt is an integer that upstream may send as a JSON number or a
