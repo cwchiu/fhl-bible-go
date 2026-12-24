@@ -1703,6 +1703,7 @@ func runPlaces(ctx context.Context, args []string, stdout, stderr io.Writer, dep
 	chapter := fs.Int("chapter", 0, "Chapter number (required)")
 	verse := fs.String("verse", "", "Verse expression: 2, 1-3, or 1,2 (omit for whole chapter)")
 	sitesOnly := fs.Bool("sites-only", false, "Only list places (is_site=1), hiding objects")
+	detail := fs.String("detail", "", "Fetch one place's detail page as markdown, selected by id or name from this result (e.g. 2 or 伯利恆)")
 	format := fs.String("output", output.FormatText, "Output format: text or json")
 	timeout := fs.Duration("timeout", 15*time.Second, "Request timeout (e.g. 10s, 1m)")
 	verbose := fs.Bool("verbose", false, "Write debug logs to stderr")
@@ -1766,6 +1767,27 @@ func runPlaces(ctx context.Context, args []string, stdout, stderr io.Writer, dep
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
+	}
+	if *detail != "" {
+		rec, err := fhl.MatchPlaceDetail(response.Records, *detail)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return usageExitCode
+		}
+		df, ok := fetcher.(fhl.PlaceDetailFetcher)
+		if !ok {
+			df = fhl.NewPlacesClient(nil)
+		}
+		d, err := df.FetchPlaceDetail(reqCtx, int(rec.ID))
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if err := output.RenderPlaceDetail(stdout, *format, d); err != nil {
+			fmt.Fprintf(stderr, "error: render output: %v\n", err)
+			return 1
+		}
+		return 0
 	}
 	if err := output.RenderPlaces(stdout, *format, response, *sitesOnly); err != nil {
 		fmt.Fprintf(stderr, "error: render output: %v\n", err)
