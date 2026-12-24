@@ -90,14 +90,14 @@ func (ts *toolSet) list() []tool {
 		},
 		{
 			Name:        "commentary",
-			Description: "Fetch Bible commentary for a verse from FHL sc.php. Returns commentary text. Set list_sources=true to list valid commentary source IDs (e.g. 4 = 串珠 cross-references) instead; book/chapter are required unless list_sources is true.",
+			Description: "Fetch Bible commentary for a verse from FHL sc.php. Returns commentary text. Multiple sources can be compared in one call: pass sources as an array, e.g. [1,2,3,4] (4 = 串珠 cross-references); omitting sources returns only the default source 3 (信望愛站註釋), so pass sources explicitly for multi-source comparison. Set list_sources=true to list the 7 valid commentary source IDs instead; book/chapter are required unless list_sources is true.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"book":         map[string]any{"type": "integer", "description": "Bible book ID 1-66 (required unless list_sources)"},
 					"chapter":      map[string]any{"type": "integer", "description": "Chapter number (required unless list_sources)"},
 					"verse":        map[string]any{"type": "integer", "description": "Verse number (0 = whole chapter section, default 0)"},
-					"sources":      map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Commentary source IDs (e.g. [4] for 串珠); omit for the default set"},
+					"sources":      map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Commentary source IDs; pass multiple to compare in one call, e.g. [1,2,3,4] (4 = 串珠); omit for default source 3 only (信望愛站註釋); list_sources=true lists all 7"},
 					"list_sources": map[string]any{"type": "boolean", "description": "List valid commentary sources and return; cannot combine with book/chapter/verse/sources"},
 					"simplified":   map[string]any{"type": "boolean", "description": "Use simplified Chinese"},
 				},
