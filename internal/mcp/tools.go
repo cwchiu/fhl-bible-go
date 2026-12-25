@@ -174,7 +174,7 @@ func (ts *toolSet) list() []tool {
 		},
 		{
 			Name:        "topic",
-			Description: "Look up topical Bible study entries (Torrey/Nave) via FHL st.php. Pick exactly one mode: query (keyword substring match on topic names), id (numeric topic ID), or list=true (browse the topic index). By default only torrey-zh (Torrey 中譯) is searched; book=all searches all four books. Returns JSON {total, offset, limit, record}; outline text embeds verse references like #來 11:1|.",
+			Description: "Look up topical Bible study entries (Torrey/Nave) via FHL st.php. Pick exactly one mode: query (keyword substring match on topic names), id (numeric topic ID), or list=true (browse the topic index). By default only torrey-zh (Torrey 中譯) is searched; book=all searches all four books. Returns JSON {total, offset, limit, record}; an empty keyword search adds a hint field (try book=all, or the topic may not exist in the index); outline text embeds verse references like #來 11:1|.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -908,7 +908,7 @@ func (ts *toolSet) callTopic(ctx context.Context, raw json.RawMessage) ([]textCo
 	if err != nil {
 		return errorContent(err.Error()), true
 	}
-	page := output.NewTopicPage(resp, limit, a.Offset, a.IndexOnly)
+	page := output.NewTopicPage(resp, query, limit, a.Offset, a.IndexOnly)
 	var buf bytes.Buffer
 	if err := output.RenderTopic(&buf, output.FormatJSON, page, a.IndexOnly, a.CountOnly); err != nil {
 		return errorContent("render: " + err.Error()), true

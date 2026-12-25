@@ -17,12 +17,16 @@ type TopicPage struct {
 	Offset  int            `json:"offset"`
 	Limit   int            `json:"limit"`
 	Records []fhl.TopicRec `json:"record"`
+	// Hint is set only for an empty keyword search: it tells the caller
+	// the topic may exist in another book (or not at all), so a zero
+	// result is not misread as "no such topic".
+	Hint string `json:"hint,omitempty"`
 }
 
 // NewTopicPage slices response records by limit/offset. With indexOnly
 // the outline text is stripped so only id/topic/book remain. Callers
 // validate limit (>= 0) and offset (>= 0) beforehand.
-func NewTopicPage(response fhl.STResponse, limit, offset int, indexOnly bool) TopicPage {
+func NewTopicPage(response fhl.STResponse, query fhl.STQuery, limit, offset int, indexOnly bool) TopicPage {
 	total := len(response.Records)
 	start := min(offset, total)
 	end := total
@@ -36,12 +40,20 @@ func NewTopicPage(response fhl.STResponse, limit, offset int, indexOnly bool) To
 		}
 		records = append(records, rec)
 	}
-	return TopicPage{
+	page := TopicPage{
 		Total:   response.RecordCount,
 		Offset:  offset,
 		Limit:   limit,
 		Records: records,
 	}
+	if query.Keyword != "" && response.RecordCount == 0 {
+		if query.Book == fhl.TopicAll {
+			page.Hint = "四本主題索引（Torrey/Nave 中英）皆無此詞條；主題索引可能未收錄此主題，可改用 search 查經文或換主題名再試。"
+		} else {
+			page.Hint = "目前只查了 " + fhl.TopicBookName(query.Book) + "；專題可能在其他書（例如 Nave 中譯），請改查 book=all，或試英文主題名。"
+		}
+	}
+	return page
 }
 
 // RenderTopic writes one page of st.php results. With countOnly only the
@@ -56,7 +68,11 @@ func RenderTopic(writer io.Writer, format string, page TopicPage, indexOnly, cou
 		enc.SetIndent("", "  ")
 		enc.SetEscapeHTML(false)
 		if countOnly {
-			return enc.Encode(map[string]int{"total": page.Total})
+			out := map[string]any{"total": page.Total}
+			if page.Hint != "" {
+				out["hint"] = page.Hint
+			}
+			return enc.Encode(out)
 		}
 		return enc.Encode(page)
 	default:
@@ -76,6 +92,11 @@ func renderTopicText(w io.Writer, page TopicPage, indexOnly, countOnly bool) err
 	}
 	if _, err := fmt.Fprintf(w, "共 %d 筆，顯示 %d–%d\n", page.Total, from, to); err != nil {
 		return err
+	}
+	if page.Hint != "" {
+		if _, err := fmt.Fprintf(w, "提示：%s\n", page.Hint); err != nil {
+			return err
+		}
 	}
 	for _, rec := range page.Records {
 		if _, err := fmt.Fprintf(w, "%s %s [%s]\n", rec.ID, rec.Topic, fhl.TopicBookName(rec.Book)); err != nil {

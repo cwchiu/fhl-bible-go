@@ -289,7 +289,7 @@ Keyword results come from the FHL `sdict.php` page and include only the 信望�
 
 ### `topic` — topical Bible study （主題查經）
 
-Look up Torrey/Nave topical entries via the FHL `st.php` API. Pick exactly one mode: `--query` (keyword substring match on topic names), `--id` (numeric topic ID), or `--list` (browse the topic index). By default only `torrey-zh` (Torrey 中譯） is searched; use `--book all` to search all four books (`torrey-en`, `naves-en`, `torrey-zh`, `naves-zh`). Outline text embeds verse references like `#來 11:1|`, kept verbatim.
+Look up Torrey/Nave topical entries via the FHL `st.php` API. Pick exactly one mode: `--query` (keyword substring match on topic names), `--id` (numeric topic ID), or `--list` (browse the topic index). By default only `torrey-zh` (Torrey 中譯） is searched; use `--book all` to search all four books (`torrey-en`, `naves-en`, `torrey-zh`, `naves-zh`). Outline text embeds verse references like `#來 11:1|`, kept verbatim. An empty keyword search includes a hint (JSON `hint` field): try `--book all` when not all books were searched, or note the index may not contain the topic.
 
 ```powershell
 # Keyword search (default book torrey-zh, limit 10)

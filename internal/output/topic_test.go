@@ -21,7 +21,7 @@ func topicResponse() fhl.STResponse {
 
 func TestRenderTopic_TextPaging(t *testing.T) {
 	var buf bytes.Buffer
-	page := NewTopicPage(topicResponse(), 2, 0, false)
+	page := NewTopicPage(topicResponse(), fhl.STQuery{Book: fhl.TopicTorreyZH, Keyword: "信心"}, 2, 0, false)
 	if err := RenderTopic(&buf, FormatText, page, false, false); err != nil {
 		t.Fatalf("RenderTopic error: %v", err)
 	}
@@ -38,7 +38,7 @@ func TestRenderTopic_TextPaging(t *testing.T) {
 
 func TestRenderTopic_IndexOnlyAndCountOnly(t *testing.T) {
 	var buf bytes.Buffer
-	page := NewTopicPage(topicResponse(), 0, 0, true)
+	page := NewTopicPage(topicResponse(), fhl.STQuery{Book: fhl.TopicTorreyZH, Keyword: "信心"}, 0, 0, true)
 	if err := RenderTopic(&buf, FormatText, page, true, false); err != nil {
 		t.Fatalf("RenderTopic error: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestRenderTopic_IndexOnlyAndCountOnly(t *testing.T) {
 }
 
 func TestNewTopicPage_OffsetBeyond(t *testing.T) {
-	page := NewTopicPage(topicResponse(), 10, 99, false)
+	page := NewTopicPage(topicResponse(), fhl.STQuery{Book: fhl.TopicTorreyZH, Keyword: "信心"}, 10, 99, false)
 	if len(page.Records) != 0 || page.Records == nil {
 		t.Errorf("offset beyond total must give empty non-nil records, got %+v", page)
 	}
@@ -77,5 +77,29 @@ func TestNewTopicPage_OffsetBeyond(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), `"record": []`) {
 		t.Errorf("empty page JSON record must be [], got %q", buf.String())
+	}
+}
+
+func TestNewTopicPage_EmptyHint(t *testing.T) {
+	empty := fhl.STResponse{Status: "success", RecordCount: 0}
+	page := NewTopicPage(empty, fhl.STQuery{Book: fhl.TopicTorreyZH, Keyword: "伯利恆"}, 10, 0, false)
+	if !strings.Contains(page.Hint, "book=all") {
+		t.Fatalf("hint = %q, want book=all guidance", page.Hint)
+	}
+	page = NewTopicPage(empty, fhl.STQuery{Book: fhl.TopicAll, Keyword: "Christmas"}, 10, 0, false)
+	if !strings.Contains(page.Hint, "皆無此詞條") {
+		t.Fatalf("hint = %q, want boundary guidance", page.Hint)
+	}
+	page = NewTopicPage(topicResponse(), fhl.STQuery{Book: fhl.TopicTorreyZH, Keyword: "信心"}, 10, 0, false)
+	if page.Hint != "" {
+		t.Fatalf("hint = %q, want empty when results exist", page.Hint)
+	}
+	var buf bytes.Buffer
+	emptyPage := NewTopicPage(empty, fhl.STQuery{Book: fhl.TopicTorreyZH, Keyword: "伯利恆"}, 10, 0, false)
+	if err := RenderTopic(&buf, FormatText, emptyPage, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "提示：") {
+		t.Fatalf("text output missing hint: %q", buf.String())
 	}
 }

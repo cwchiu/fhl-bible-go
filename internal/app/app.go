@@ -1331,7 +1331,7 @@ func runTopic(ctx context.Context, args []string, stdout, stderr io.Writer, deps
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
-	page := output.NewTopicPage(response, effectiveLimit, *offset, *indexOnly)
+	page := output.NewTopicPage(response, query, effectiveLimit, *offset, *indexOnly)
 	if err := output.RenderTopic(stdout, *format, page, *indexOnly, *countOnly); err != nil {
 		fmt.Fprintf(stderr, "error: render output: %v\n", err)
 		return 1

@@ -288,7 +288,7 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 
 ### `topic` — 主題查經
 
-透過 FHL 的 `st.php` API 查詢 Torrey／Nave 主題條目。請恰好選擇一種模式：`--query`（以關鍵字對主題名稱做子字串比對）、`--id`（數字型主題 ID），或 `--list`（瀏覽主題索引）。預設只搜尋 `torrey-zh`（Torrey 中譯）；使用 `--book all` 可搜尋全部四本（`torrey-en`、`naves-en`、`torrey-zh`、`naves-zh`）。大綱文字中內嵌的經文參照如 `#來 11:1|`，會原樣保留。
+透過 FHL 的 `st.php` API 查詢 Torrey／Nave 主題條目。請恰好選擇一種模式：`--query`（以關鍵字對主題名稱做子字串比對）、`--id`（數字型主題 ID），或 `--list`（瀏覽主題索引）。預設只搜尋 `torrey-zh`（Torrey 中譯）；使用 `--book all` 可搜尋全部四本（`torrey-en`、`naves-en`、`torrey-zh`、`naves-zh`）。大綱文字中內嵌的經文參照如 `#來 11:1|`，會原樣保留。關鍵字搜尋回 0 筆時會附提示（JSON `hint` 欄位）：未查全部四本時建議改 `--book all`，已查全部仍無時說明主題索引可能未收錄此詞條。
 
 ```powershell
 # 關鍵字搜尋（預設書目 torrey-zh，上限 10 筆）
