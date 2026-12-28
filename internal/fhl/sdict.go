@@ -50,7 +50,7 @@ func (q DictKeywordQuery) Validate() error {
 	if strings.TrimSpace(q.Keyword) == "" {
 		return fmt.Errorf("%w: keyword is required", ErrInvalidDictKeywordQuery)
 	}
-	return nil
+	return validateStringLen(ErrInvalidDictKeywordQuery, "keyword", q.Keyword, MaxQueryBytes)
 }
 
 // Form builds the sdict.php POST form values for the query.

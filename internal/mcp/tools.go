@@ -152,7 +152,7 @@ func (ts *toolSet) list() []tool {
 					"testament":  map[string]any{"type": "string", "enum": []string{"nt", "ot"}, "description": "For bare sn numbers only: nt = Greek (default), ot = Hebrew. Must not conflict with a G/H prefix"},
 					"simplified": map[string]any{"type": "boolean", "description": "Use simplified Chinese (sn mode only)"},
 					"keyword":    map[string]any{"type": "string", "description": "Reverse-lookup entries by keyword, e.g. 愛 or love (mutually exclusive with sn)"},
-					"limit":      map[string]any{"type": "integer", "description": "Maximum entries per dictionary section for keyword mode (default 50; 0 = all)"},
+					"limit":      map[string]any{"type": "integer", "description": "Maximum entries per dictionary section for keyword mode, 0-500 (default 50; 0 = all)"},
 					"top":        map[string]any{"type": "integer", "description": "List the N most frequent original-language words for testament (1-1000, e.g. 200; mutually exclusive with sn/keyword)"},
 				},
 			},
@@ -182,7 +182,7 @@ func (ts *toolSet) list() []tool {
 					"book":       map[string]any{"type": "string", "description": "Topic book (default torrey-zh; all = all four books)", "enum": []string{"torrey-en", "naves-en", "torrey-zh", "naves-zh", "all"}},
 					"id":         map[string]any{"type": "integer", "description": "Numeric topic ID (e.g. 191)"},
 					"list":       map[string]any{"type": "boolean", "description": "List the topic index of the selected book"},
-					"limit":      map[string]any{"type": "integer", "description": "Maximum records to return (default 10, or all with list; 0 = all matches)"},
+					"limit":      map[string]any{"type": "integer", "description": "Maximum records to return, 0-500 (default 10, or all with list; 0 = all matches)"},
 					"offset":     map[string]any{"type": "integer", "description": "Records to skip (default 0)"},
 					"index_only": map[string]any{"type": "boolean", "description": "Return id/topic/book only, without outline text"},
 					"count_only": map[string]any{"type": "boolean", "description": "Return only the total match count"},
@@ -737,8 +737,8 @@ func (ts *toolSet) callDict(ctx context.Context, raw json.RawMessage) ([]textCon
 		if a.Limit != nil {
 			limit = *a.Limit
 		}
-		if limit < 0 {
-			return errorContent("limit must not be negative (0 = all)"), true
+		if limit < 0 || limit > fhl.MaxLimit {
+			return errorContent(fmt.Sprintf("limit must be between 0 and %d (0 = all)", fhl.MaxLimit)), true
 		}
 		query := fhl.DictKeywordQuery{Testament: testament, Keyword: a.Keyword}
 		if err := query.Validate(); err != nil {
@@ -821,8 +821,8 @@ func (ts *toolSet) callCommentarySearch(ctx context.Context, raw json.RawMessage
 	if limit < 0 || limit > 500 {
 		return errorContent("limit must be between 0 and 500 (0 = all matches)"), true
 	}
-	if a.Offset < 0 {
-		return errorContent("offset must not be negative"), true
+	if a.Offset < 0 || a.Offset > fhl.MaxOffset {
+		return errorContent(fmt.Sprintf("offset must be between 0 and %d", fhl.MaxOffset)), true
 	}
 	query := fhl.SSCQuery{
 		Sources:    sources,
@@ -883,11 +883,11 @@ func (ts *toolSet) callTopic(ctx context.Context, raw json.RawMessage) ([]textCo
 	if a.Limit != nil {
 		limit = *a.Limit
 	}
-	if limit < 0 {
-		return errorContent("limit must not be negative (0 = all matches)"), true
+	if limit < 0 || limit > fhl.MaxLimit {
+		return errorContent(fmt.Sprintf("limit must be between 0 and %d (0 = all matches; use offset to page)", fhl.MaxLimit)), true
 	}
-	if a.Offset < 0 {
-		return errorContent("offset must not be negative"), true
+	if a.Offset < 0 || a.Offset > fhl.MaxOffset {
+		return errorContent(fmt.Sprintf("offset must be between 0 and %d", fhl.MaxOffset)), true
 	}
 	query := fhl.STQuery{
 		Book:       bookID,

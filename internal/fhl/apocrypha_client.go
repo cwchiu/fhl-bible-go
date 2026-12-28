@@ -93,7 +93,10 @@ func (c *ApocryphaClient) FetchApocryphaSearch(ctx context.Context, query SESubQ
 // counts them per book or per chapter.
 func (c *ApocryphaClient) fetchApocryphaAggregate(ctx context.Context, query SESubQuery) (SESubResponse, error) {
 	var records []SearchRec
-	for offset := 0; ; offset += sePageSize {
+	for offset, pages := 0, 0; ; offset, pages = offset+sePageSize, pages+1 {
+		if pages >= seMaxPages {
+			return SESubResponse{}, fmt.Errorf("search pagination exceeded %d pages; narrow the query", seMaxPages)
+		}
 		page := query
 		page.Aggregate = AggregateOptions{}
 		page.CountOnly = false

@@ -106,12 +106,21 @@ func HTMLToMarkdown(doc, base string) string {
 		if m := reImgAlt.FindStringSubmatch(tag); m != nil {
 			alt = m[1]
 		}
-		return "\n![" + alt + "](" + resolveURL(base, src) + ")\n"
+		resolved := resolveURL(base, src)
+		if resolved == "" {
+			return ""
+		}
+		return "\n![" + alt + "](" + resolved + ")\n"
 	})
 	doc = reLink.ReplaceAllStringFunc(doc, func(tag string) string {
 		m := reLink.FindStringSubmatch(tag)
 		text := strings.TrimSpace(cleanText(m[2]))
 		href := resolveURL(base, html.UnescapeString(m[1]))
+		if href == "" {
+			// Non-http(s) scheme (javascript:, data:, ...): keep the
+			// visible text, drop the link target (issue #55).
+			return text
+		}
 		if text == "" {
 			text = href
 		}
@@ -140,16 +149,23 @@ func cleanText(s string) string {
 	return html.UnescapeString(reTag.ReplaceAllString(s, ""))
 }
 
+// resolveURL resolves ref against base and returns "" unless the
+// result is an http/https URL, so markdown output never carries
+// javascript:/data:/file: link targets from upstream HTML.
 func resolveURL(base, ref string) string {
 	b, err := url.Parse(base)
 	if err != nil {
-		return ref
+		return ""
 	}
-	r, err := url.Parse(ref)
+	r, err := url.Parse(strings.TrimSpace(ref))
 	if err != nil {
-		return ref
+		return ""
 	}
-	return b.ResolveReference(r).String()
+	resolved := b.ResolveReference(r)
+	if resolved.Scheme != "http" && resolved.Scheme != "https" {
+		return ""
+	}
+	return resolved.String()
 }
 
 // MatchPlaceDetail selects exactly one record by numeric ID or by

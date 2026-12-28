@@ -73,8 +73,10 @@ func TestRenderCommentarySearch_TextEmptyAndUnknownEngs(t *testing.T) {
 	if err := RenderCommentarySearch(&buf, FormatText, NewCommentarySearchPage(resp, 50, 0)); err != nil {
 		t.Fatalf("render error: %v", err)
 	}
-	if !strings.Contains(buf.String(), "--book Xyz") {
-		t.Errorf("unknown engs must be shown as-is, got: %q", buf.String())
+	// Issue #55: an unrecognized upstream engs must never be echoed
+	// into the copy-paste shell example; the example is omitted.
+	if strings.Contains(buf.String(), "Xyz") || strings.Contains(buf.String(), "取內文範例") {
+		t.Errorf("unknown engs must not enter the shell example, got: %q", buf.String())
 	}
 }
 

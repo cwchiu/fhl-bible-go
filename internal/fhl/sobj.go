@@ -117,6 +117,9 @@ func (q SObjQuery) Validate() error {
 // validatePlacesVerse accepts "", a single verse, an ascending range, a
 // comma-separated list, or a combination such as "1-3,5".
 func validatePlacesVerse(verse string) error {
+	if err := validateStringLen(ErrInvalidPlacesQuery, "verse", verse, MaxRefBytes); err != nil {
+		return err
+	}
 	if verse == "" {
 		return nil
 	}

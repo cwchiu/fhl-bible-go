@@ -85,6 +85,9 @@ func (o AggregateOptions) validate(wrap error, countOnly bool, limit, offset int
 	if o.TopBooks < 0 || o.TopChapters < 0 {
 		return fmt.Errorf("%w: top-books/top-chapters must be positive", wrap)
 	}
+	if o.TopBooks > MaxLimit || o.TopChapters > MaxLimit {
+		return fmt.Errorf("%w: top-books/top-chapters must be at most %d", wrap, MaxLimit)
+	}
 	if selected > 1 {
 		return fmt.Errorf("%w: aggregate modes (count-by-book, count-by-chapter, top-books, top-chapters) are mutually exclusive", wrap)
 	}

@@ -90,7 +90,10 @@ func (c *ApostolicFathersClient) FetchApostolicFathersSearch(ctx context.Context
 // (chap=0) form their own chapter group.
 func (c *ApostolicFathersClient) fetchApostolicFathersAggregate(ctx context.Context, query SEAFQuery) (SEAFResponse, error) {
 	var records []SearchRec
-	for offset := 0; ; offset += sePageSize {
+	for offset, pages := 0, 0; ; offset, pages = offset+sePageSize, pages+1 {
+		if pages >= seMaxPages {
+			return SEAFResponse{}, fmt.Errorf("search pagination exceeded %d pages; narrow the query", seMaxPages)
+		}
 		page := query
 		page.Aggregate = AggregateOptions{}
 		page.CountOnly = false
