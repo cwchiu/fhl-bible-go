@@ -134,6 +134,9 @@ func (q QSubQuery) Validate() error {
 
 // validateApocryphaVerse accepts "", a single verse, or an ascending range.
 func validateApocryphaVerse(verse string) error {
+	if err := validateStringLen(ErrInvalidApocryphaQuery, "verse", verse, MaxRefBytes); err != nil {
+		return err
+	}
 	if verse == "" {
 		return nil
 	}
@@ -246,6 +249,9 @@ func (q SESubQuery) Validate() error {
 	if strings.TrimSpace(q.Query) == "" || strings.TrimSpace(q.Query) != q.Query {
 		return fmt.Errorf("%w: query must be non-empty and contain no surrounding whitespace", ErrInvalidApocryphaQuery)
 	}
+	if err := validateStringLen(ErrInvalidApocryphaQuery, "query", q.Query, MaxQueryBytes); err != nil {
+		return err
+	}
 	if err := validateApocryphaVersion(q.Version); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidApocryphaQuery, err)
 	}
@@ -263,11 +269,8 @@ func (q SESubQuery) Validate() error {
 			return fmt.Errorf("%w: from-book must not exceed to-book", ErrInvalidApocryphaQuery)
 		}
 	}
-	if q.Limit < 0 {
-		return fmt.Errorf("%w: limit must not be negative", ErrInvalidApocryphaQuery)
-	}
-	if q.Offset < 0 {
-		return fmt.Errorf("%w: offset must not be negative", ErrInvalidApocryphaQuery)
+	if err := validateLimitOffset(ErrInvalidApocryphaQuery, q.Limit, q.Offset); err != nil {
+		return err
 	}
 	if q.CountOnly && q.IndexOnly {
 		return fmt.Errorf("%w: count-only and index-only are mutually exclusive", ErrInvalidApocryphaQuery)

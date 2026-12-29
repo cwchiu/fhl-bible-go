@@ -112,6 +112,9 @@ func (q QAFQuery) Validate() error {
 
 // validateVerseRange accepts "", a single verse, or an ascending range.
 func validateVerseRange(verse string) error {
+	if err := validateStringLen(ErrInvalidApostolicFathersQuery, "verse", verse, MaxRefBytes); err != nil {
+		return err
+	}
 	if verse == "" {
 		return nil
 	}
@@ -219,6 +222,9 @@ func (q SEAFQuery) Validate() error {
 	if strings.TrimSpace(q.Query) == "" || strings.TrimSpace(q.Query) != q.Query {
 		return fmt.Errorf("%w: query must be non-empty and contain no surrounding whitespace", ErrInvalidApostolicFathersQuery)
 	}
+	if err := validateStringLen(ErrInvalidApostolicFathersQuery, "query", q.Query, MaxQueryBytes); err != nil {
+		return err
+	}
 	if (q.RangeFrom == 0) != (q.RangeTo == 0) {
 		return fmt.Errorf("%w: from-book and to-book must be used together", ErrInvalidApostolicFathersQuery)
 	}
@@ -233,11 +239,8 @@ func (q SEAFQuery) Validate() error {
 			return fmt.Errorf("%w: from-book must not exceed to-book", ErrInvalidApostolicFathersQuery)
 		}
 	}
-	if q.Limit < 0 {
-		return fmt.Errorf("%w: limit must not be negative", ErrInvalidApostolicFathersQuery)
-	}
-	if q.Offset < 0 {
-		return fmt.Errorf("%w: offset must not be negative", ErrInvalidApostolicFathersQuery)
+	if err := validateLimitOffset(ErrInvalidApostolicFathersQuery, q.Limit, q.Offset); err != nil {
+		return err
 	}
 	if q.CountOnly && q.IndexOnly {
 		return fmt.Errorf("%w: count-only and index-only are mutually exclusive", ErrInvalidApostolicFathersQuery)

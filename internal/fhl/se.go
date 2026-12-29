@@ -78,6 +78,12 @@ func (q SEQuery) Validate() error {
 	if strings.TrimSpace(q.Query) == "" || strings.TrimSpace(q.Query) != q.Query {
 		return fmt.Errorf("%w: query must be non-empty and contain no surrounding whitespace", ErrInvalidSearchQuery)
 	}
+	if err := validateStringLen(ErrInvalidSearchQuery, "query", q.Query, MaxQueryBytes); err != nil {
+		return err
+	}
+	if err := validateStringLen(ErrInvalidSearchQuery, "version", q.Version, MaxRefBytes); err != nil {
+		return err
+	}
 	if q.Orig < SearchKeyword || q.Orig > SearchHebrew {
 		return fmt.Errorf("%w: orig must be 0 (keyword), 1 (greek), or 2 (hebrew)", ErrInvalidSearchQuery)
 	}
@@ -105,11 +111,8 @@ func (q SEQuery) Validate() error {
 	default:
 		return fmt.Errorf("%w: range must be 0 (all), 1 (nt), 2 (ot), or 3 (books)", ErrInvalidSearchQuery)
 	}
-	if q.Limit < 0 {
-		return fmt.Errorf("%w: limit must not be negative", ErrInvalidSearchQuery)
-	}
-	if q.Offset < 0 {
-		return fmt.Errorf("%w: offset must not be negative", ErrInvalidSearchQuery)
+	if err := validateLimitOffset(ErrInvalidSearchQuery, q.Limit, q.Offset); err != nil {
+		return err
 	}
 	if q.CountOnly && q.IndexOnly {
 		return fmt.Errorf("%w: count-only and index-only are mutually exclusive", ErrInvalidSearchQuery)

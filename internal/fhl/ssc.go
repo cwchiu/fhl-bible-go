@@ -60,20 +60,13 @@ func (q SSCQuery) Validate() error {
 	if strings.TrimSpace(q.Query) == "" || strings.TrimSpace(q.Query) != q.Query {
 		return fmt.Errorf("%w: query must be non-empty and contain no surrounding whitespace", ErrInvalidCommentarySearchQuery)
 	}
+	if err := validateStringLen(ErrInvalidCommentarySearchQuery, "query", q.Query, MaxQueryBytes); err != nil {
+		return err
+	}
 	if len(q.Sources) == 0 {
 		return fmt.Errorf("%w: at least one commentary source ID is required", ErrInvalidCommentarySearchQuery)
 	}
-	seen := make(map[int]bool, len(q.Sources))
-	for _, source := range q.Sources {
-		if source < 1 {
-			return fmt.Errorf("%w: source IDs must be positive", ErrInvalidCommentarySearchQuery)
-		}
-		if seen[source] {
-			return fmt.Errorf("%w: duplicate source ID %d", ErrInvalidCommentarySearchQuery, source)
-		}
-		seen[source] = true
-	}
-	return nil
+	return validateCommentarySources(ErrInvalidCommentarySearchQuery, q.Sources)
 }
 
 // URL builds the ssc.php URL for the query.

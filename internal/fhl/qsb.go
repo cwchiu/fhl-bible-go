@@ -32,6 +32,12 @@ func (q QSBQuery) Validate() error {
 	if strings.TrimSpace(q.Ref) == "" {
 		return fmt.Errorf("%w: ref must be non-empty", ErrInvalidQSBQuery)
 	}
+	if err := validateStringLen(ErrInvalidQSBQuery, "ref", q.Ref, MaxRefBytes); err != nil {
+		return err
+	}
+	if err := validateStringLen(ErrInvalidQSBQuery, "version", q.Version, MaxRefBytes); err != nil {
+		return err
+	}
 	if strings.TrimSpace(q.Version) == "" || strings.TrimSpace(q.Version) != q.Version {
 		return fmt.Errorf("%w: version must be non-empty and contain no surrounding whitespace", ErrInvalidQSBQuery)
 	}

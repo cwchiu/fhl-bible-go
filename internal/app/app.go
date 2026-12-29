@@ -771,8 +771,8 @@ func runDict(ctx context.Context, args []string, stdout, stderr io.Writer, deps 
 			fmt.Fprintln(stderr, "error: --simplified is not supported with --keyword")
 			return usageExitCode
 		}
-		if *limit < 0 {
-			fmt.Fprintln(stderr, "error: limit must not be negative (0 = all)")
+		if *limit < 0 || *limit > fhl.MaxLimit {
+			fmt.Fprintf(stderr, "error: limit must be between 0 and %d (0 = all)\n", fhl.MaxLimit)
 			return usageExitCode
 		}
 		return runDictKeyword(ctx, *keyword, testamentCode, *limit, *format, *timeout, *verbose, stdout, stderr, deps)
@@ -1170,8 +1170,8 @@ func runCommentarySearch(ctx context.Context, args []string, stdout, stderr io.W
 		fmt.Fprintln(stderr, "error: --limit must be between 0 and 500 (0 = all matches)")
 		return usageExitCode
 	}
-	if *offset < 0 {
-		fmt.Fprintln(stderr, "error: --offset must not be negative")
+	if *offset < 0 || *offset > fhl.MaxOffset {
+		fmt.Fprintf(stderr, "error: --offset must be between 0 and %d\n", fhl.MaxOffset)
 		return usageExitCode
 	}
 
@@ -1240,7 +1240,7 @@ func runTopic(ctx context.Context, args []string, stdout, stderr io.Writer, deps
 	book := fs.String("book", "torrey-zh", "Topic book: torrey-en, naves-en, torrey-zh, naves-zh, or all (all four books)")
 	id := fs.Int("id", 0, "Numeric topic ID (e.g. 191 for 信心 in torrey-zh)")
 	list := fs.Bool("list", false, "List the topic index of the selected book (default: all entries)")
-	limit := fs.Int("limit", 0, "Maximum records to show (default 10, or all with --list; 0 = all matches)")
+	limit := fs.Int("limit", 0, "Maximum records to show, 0-500 (default 10, or all with --list; 0 = all matches)")
 	offset := fs.Int("offset", 0, "Records to skip")
 	indexOnly := fs.Bool("index-only", false, "List id/topic/book only, without outline text")
 	countOnly := fs.Bool("count-only", false, "Print only the total match count")
@@ -1268,12 +1268,12 @@ func runTopic(ctx context.Context, args []string, stdout, stderr io.Writer, deps
 		fmt.Fprintln(stderr, "error: timeout must be positive")
 		return usageExitCode
 	}
-	if *limit < 0 {
-		fmt.Fprintln(stderr, "error: --limit must not be negative (0 = all matches)")
+	if *limit < 0 || *limit > fhl.MaxLimit {
+		fmt.Fprintf(stderr, "error: --limit must be between 0 and %d (0 = all matches; use --offset to page)\n", fhl.MaxLimit)
 		return usageExitCode
 	}
-	if *offset < 0 {
-		fmt.Fprintln(stderr, "error: --offset must not be negative")
+	if *offset < 0 || *offset > fhl.MaxOffset {
+		fmt.Fprintf(stderr, "error: --offset must be between 0 and %d\n", fhl.MaxOffset)
 		return usageExitCode
 	}
 	bookID, ok := fhl.ParseTopicBook(*book)
@@ -1893,7 +1893,7 @@ func runMCP(ctx context.Context, args []string, stdout, stderr io.Writer, deps D
 		fs.PrintDefaults()
 	}
 	protocol := fs.String("protocol", envStr("FHL_MCP_PROTOCOL", "stdio"), "Transport: stdio or http")
-	host := fs.String("host", envStr("FHL_MCP_HOST", "0.0.0.0"), "Listen host for http transport (env: FHL_MCP_HOST)")
+	host := fs.String("host", envStr("FHL_MCP_HOST", "127.0.0.1"), "Listen host for http transport (env: FHL_MCP_HOST); pass 0.0.0.0 explicitly to expose beyond loopback")
 	port := fs.String("port", envStr("FHL_MCP_PORT", "10000"), "Listen port for http transport (env: FHL_MCP_PORT)")
 	timeout := fs.Duration("timeout", envDuration("FHL_MCP_TIMEOUT", 15*time.Second), "Per-request timeout (env: FHL_MCP_TIMEOUT)")
 	verbose := fs.Bool("verbose", envBool("FHL_MCP_VERBOSE", false), "Debug logs to stderr (env: FHL_MCP_VERBOSE)")

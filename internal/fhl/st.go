@@ -96,6 +96,9 @@ func (q STQuery) Validate() error {
 		if strings.TrimSpace(q.Keyword) != q.Keyword {
 			return fmt.Errorf("%w: keyword must contain no surrounding whitespace", ErrInvalidTopicQuery)
 		}
+		if err := validateStringLen(ErrInvalidTopicQuery, "keyword", q.Keyword, MaxQueryBytes); err != nil {
+			return err
+		}
 	}
 	if q.ID > 0 {
 		modes++

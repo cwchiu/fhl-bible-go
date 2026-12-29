@@ -47,6 +47,9 @@ const (
 	sePageSize = 500
 	// seMaxAllRecords caps limit=0 auto-pagination as a safety bound.
 	seMaxAllRecords = 20000
+	// seMaxPages caps auto-pagination requests even if upstream keeps
+	// returning full pages of duplicates (issue #55).
+	seMaxPages = seMaxAllRecords/sePageSize + 2
 )
 
 // FetchSearch retrieves, decodes, and validates an se.php response, and
@@ -110,7 +113,10 @@ func (c *SearchClient) FetchSearch(ctx context.Context, query SEQuery) (SERespon
 func (c *SearchClient) fetchSearchAggregate(ctx context.Context, query SEQuery) (SEResponse, error) {
 	var records []SearchRec
 	var first SEResponse
-	for offset := 0; ; offset += sePageSize {
+	for offset, pages := 0, 0; ; offset, pages = offset+sePageSize, pages+1 {
+		if pages >= seMaxPages {
+			return SEResponse{}, fmt.Errorf("search pagination exceeded %d pages; narrow the query", seMaxPages)
+		}
 		page := query
 		page.Aggregate = AggregateOptions{}
 		page.CountOnly = false
@@ -167,7 +173,10 @@ func (c *SearchClient) fetchSearchAll(ctx context.Context, query SEQuery) (SERes
 	seen := make(map[string]struct{})
 	duplicates := 0
 	offset := query.Offset
-	for {
+	for pages := 0; ; pages++ {
+		if pages >= seMaxPages {
+			return SEResponse{}, fmt.Errorf("search pagination exceeded %d pages; narrow the query with --limit, --range, or --from-book/--to-book", seMaxPages)
+		}
 		page := query
 		page.Limit = sePageSize
 		page.Offset = offset
@@ -179,6 +188,7 @@ func (c *SearchClient) fetchSearchAll(ctx context.Context, query SEQuery) (SERes
 			combined = result
 			combined.Records = nil
 		}
+		added := 0
 		for _, rec := range result.Records {
 			key := fmt.Sprintf("%d|%s|%d|%d", rec.ID, rec.English, rec.Chapter, rec.Verse)
 			if _, dup := seen[key]; dup {
@@ -186,6 +196,7 @@ func (c *SearchClient) fetchSearchAll(ctx context.Context, query SEQuery) (SERes
 				continue
 			}
 			seen[key] = struct{}{}
+			added++
 			combined.Records = append(combined.Records, rec)
 			if len(combined.Records) > seMaxAllRecords {
 				return SEResponse{}, fmt.Errorf(
@@ -193,7 +204,9 @@ func (c *SearchClient) fetchSearchAll(ctx context.Context, query SEQuery) (SERes
 					seMaxAllRecords)
 			}
 		}
-		if len(result.Records) < sePageSize {
+		// A full page adding nothing new means upstream is repeating
+		// itself; stop instead of paging forever.
+		if len(result.Records) < sePageSize || added == 0 {
 			break
 		}
 		offset += sePageSize

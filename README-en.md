@@ -559,10 +559,12 @@ Start an [MCP (Model Context Protocol)](https://modelcontextprotocol.io/) server
 | Flag | Default | Env var | Description |
 |---|---|---|---|
 | `--protocol` | `stdio` | `FHL_MCP_PROTOCOL` | Transport: `stdio`, `http`, or `sse` |
-| `--host` | `0.0.0.0` | `FHL_MCP_HOST` | Listen host (http/sse only) |
+| `--host` | `127.0.0.1` | `FHL_MCP_HOST` | Listen host (http/sse only); loopback by default, pass `--host 0.0.0.0` explicitly to expose beyond loopback |
 | `--port` | `10000` | `FHL_MCP_PORT` | Listen port (http/sse only) |
 | `--timeout` | `15s` | `FHL_MCP_TIMEOUT` | Per-request tool call timeout |
 | `--verbose` | `false` | `FHL_MCP_VERBOSE` | Debug logs (Info level always active) |
+
+> Security boundary: the HTTP/SSE transports have no built-in authentication; expose them only on trusted networks or behind a reverse proxy (rate limiting/auth). The server rejects non-loopback browser `Origin` headers (DNS-rebinding defense) and bounds request size, SSE sessions, and concurrent tool calls. Input bounds: `limit` 0-500 (0 = all), `offset` ≤ 1,000,000, query strings ≤ 512 bytes, commentary sources limited to the 7 valid IDs (`commentary --list-sources`).
 
 #### Streamable HTTP (`--protocol http`)
 

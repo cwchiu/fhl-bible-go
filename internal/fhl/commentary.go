@@ -70,17 +70,7 @@ func (q SCQuery) Validate() error {
 	if q.Verse < 0 {
 		return fmt.Errorf("%w: verse must be 0 (whole section) or positive", ErrInvalidCommentaryQuery)
 	}
-	seen := make(map[int]bool, len(q.Sources))
-	for _, source := range q.Sources {
-		if source < 1 {
-			return fmt.Errorf("%w: source IDs must be positive", ErrInvalidCommentaryQuery)
-		}
-		if seen[source] {
-			return fmt.Errorf("%w: duplicate source ID %d", ErrInvalidCommentaryQuery, source)
-		}
-		seen[source] = true
-	}
-	return nil
+	return validateCommentarySources(ErrInvalidCommentaryQuery, q.Sources)
 }
 
 // URL builds the sc.php URL for the query. The book ID is resolved to the

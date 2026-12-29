@@ -62,6 +62,9 @@ func (q QBQuery) Validate() error {
 	if strings.TrimSpace(q.Version) == "" || strings.TrimSpace(q.Version) != q.Version {
 		return fmt.Errorf("%w: version must be non-empty and contain no surrounding whitespace", ErrInvalidQuery)
 	}
+	if err := validateStringLen(ErrInvalidQuery, "version", q.Version, MaxRefBytes); err != nil {
+		return err
+	}
 	return ValidateVerseExpression(q.Verse)
 }
 
@@ -117,6 +120,9 @@ func boolParameter(value bool) string {
 // Accepts: single verse (1), range (1-5), list (1,5,6), combined (1-2,5,8-3).
 // Does not reorder or evaluate range direction; the API explicitly supports "8-3".
 func ValidateVerseExpression(expression string) error {
+	if err := validateStringLen(ErrInvalidQuery, "verse", expression, MaxRefBytes); err != nil {
+		return err
+	}
 	if expression == "" {
 		return nil
 	}

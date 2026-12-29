@@ -23,16 +23,25 @@ type TopicPage struct {
 	Hint string `json:"hint,omitempty"`
 }
 
+// pageBounds returns overflow-safe [start, end) slice bounds for
+// client-side paging. limit=0 (or negative, defensively) means all
+// remaining records; a huge limit such as math.MaxInt with offset>=1
+// must not wrap start+limit negative (issue #55).
+func pageBounds(total, limit, offset int) (start, end int) {
+	start = min(max(offset, 0), total)
+	end = total
+	if limit > 0 && limit < total-start {
+		end = start + limit
+	}
+	return start, end
+}
+
 // NewTopicPage slices response records by limit/offset. With indexOnly
 // the outline text is stripped so only id/topic/book remain. Callers
-// validate limit (>= 0) and offset (>= 0) beforehand.
+// validate limit/offset beforehand, but the slicing itself is
+// overflow-safe for any values.
 func NewTopicPage(response fhl.STResponse, query fhl.STQuery, limit, offset int, indexOnly bool) TopicPage {
-	total := len(response.Records)
-	start := min(offset, total)
-	end := total
-	if limit > 0 {
-		end = min(start+limit, total)
-	}
+	start, end := pageBounds(len(response.Records), limit, offset)
 	records := make([]fhl.TopicRec, 0, end-start)
 	for _, rec := range response.Records[start:end] {
 		if indexOnly {

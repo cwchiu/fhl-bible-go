@@ -22,12 +22,7 @@ type CommentarySearchPage struct {
 // NewCommentarySearchPage slices response records by limit/offset.
 // Callers validate limit (0-500) and offset (>= 0) beforehand.
 func NewCommentarySearchPage(response fhl.SSCResponse, limit, offset int) CommentarySearchPage {
-	total := len(response.Records)
-	start := min(offset, total)
-	end := total
-	if limit > 0 {
-		end = min(start+limit, total)
-	}
+	start, end := pageBounds(len(response.Records), limit, offset)
 	records := response.Records[start:end]
 	if records == nil {
 		records = []fhl.CommentarySearchRec{}
@@ -88,10 +83,14 @@ func renderCommentarySearchText(w io.Writer, page CommentarySearchPage) error {
 		if first.WholeBook() {
 			continue
 		}
-		book := first.Engs
-		if found, ok := fhl.BookByEngs(first.Engs); ok {
-			book = strconv.Itoa(found.ID)
+		// Only a known book abbreviation may enter the shell example;
+		// an unrecognized upstream engs value is never echoed into a
+		// copy-paste command (issue #55).
+		found, ok := fhl.BookByEngs(first.Engs)
+		if !ok {
+			continue
 		}
+		book := strconv.Itoa(found.ID)
 		_, err := fmt.Fprintf(w, "取內文範例：fhl-bible-go commentary --book %s --chapter %d --verse %d --source %d\n",
 			book, first.BeginChapter, first.BeginVerse, first.Tag)
 		if err != nil {

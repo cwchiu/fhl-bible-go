@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 )
@@ -20,7 +22,70 @@ const (
 	protocolVersion           = "2024-11-05" // HTTP+SSE (sse transport)
 	streamableProtocolVersion = "2025-03-26" // Streamable HTTP (http transport)
 	serverName                = "fhl-bible-go"
+
+	// Transport bounds (issue #55): cap concurrent SSE sessions and
+	// in-flight tool dispatches so one client cannot exhaust the
+	// process or the upstream API.
+	maxSSESessions        = 64
+	maxConcurrentDispatch = 32
+	maxRequestBodyBytes   = 1 << 20
 )
+
+// sessionLogID returns a short hash of a session ID for logs; the raw
+// ID is a bearer-like capability for /message and must not be logged.
+func sessionLogID(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return fmt.Sprintf("%x", sum[:4])
+}
+
+// originAllowed implements the MCP DNS-rebinding defense: requests
+// without an Origin header (non-browser clients) pass; browser
+// requests must come from a loopback origin.
+func originAllowed(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	host := u.Hostname()
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// checkOrigin rejects disallowed browser origins and echoes an
+// allowed Origin instead of a wildcard CORS header.
+func checkOrigin(w http.ResponseWriter, r *http.Request) bool {
+	if !originAllowed(r) {
+		http.Error(w, "origin not allowed", http.StatusForbidden)
+		return false
+	}
+	if origin := r.Header.Get("Origin"); origin != "" {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Vary", "Origin")
+	}
+	return true
+}
+
+// readBody reads a request body with a hard size cap (413 over cap,
+// instead of silently truncating at the limit).
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBodyBytes+1))
+	if err != nil {
+		http.Error(w, "read error", http.StatusBadRequest)
+		return nil, false
+	}
+	if len(body) > maxRequestBodyBytes {
+		http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+		return nil, false
+	}
+	return body, true
+}
 
 // JSON-RPC 2.0 standard error codes.
 const (
@@ -54,6 +119,7 @@ type rpcError struct {
 type Server struct {
 	tools  *toolSet
 	logger *slog.Logger
+	sem    chan struct{} // bounds concurrent HTTP dispatches
 }
 
 // NewServer creates an MCP Server with the given dependencies and logger.
@@ -61,6 +127,7 @@ func NewServer(deps Dependencies, logger *slog.Logger) *Server {
 	return &Server{
 		tools:  newToolSet(deps),
 		logger: logger,
+		sem:    make(chan struct{}, maxConcurrentDispatch),
 	}
 }
 
@@ -141,6 +208,19 @@ func (s *Server) dispatch(ctx context.Context, req *rpcRequest) rpcResponse {
 			Code:    codeMethodNotFound,
 			Message: "method not found: " + req.Method,
 		}}
+	}
+}
+
+// dispatchBounded runs dispatch under the concurrency semaphore;
+// it returns ok=false when saturated so HTTP handlers can answer 429
+// instead of queueing unbounded work.
+func (s *Server) dispatchBounded(ctx context.Context, req *rpcRequest) (rpcResponse, bool) {
+	select {
+	case s.sem <- struct{}{}:
+		defer func() { <-s.sem }()
+		return s.dispatch(ctx, req), true
+	default:
+		return rpcResponse{}, false
 	}
 }
 
@@ -233,6 +313,9 @@ func (s *Server) NewStreamableHTTPHandler(ctx context.Context) http.Handler {
 
 func (s *Server) handleStreamable(ctx context.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !checkOrigin(w, r) {
+			return
+		}
 		switch r.Method {
 		case http.MethodPost:
 			s.handleStreamablePost(ctx, w, r)
@@ -241,7 +324,6 @@ func (s *Server) handleStreamable(ctx context.Context) http.HandlerFunc {
 			// We keep the connection open but send no messages (no server push in this impl).
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.Header().Set("Cache-Control", "no-cache")
-			w.Header().Set("Access-Control-Allow-Origin", "*")
 			w.WriteHeader(http.StatusOK)
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()
@@ -257,9 +339,8 @@ func (s *Server) handleStreamable(ctx context.Context) http.HandlerFunc {
 }
 
 func (s *Server) handleStreamablePost(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if err != nil {
-		http.Error(w, "read error", http.StatusBadRequest)
+	body, ok := readBody(w, r)
+	if !ok {
 		return
 	}
 
@@ -296,7 +377,18 @@ func (s *Server) handleStreamablePost(ctx context.Context, w http.ResponseWriter
 			},
 		}
 	} else {
-		resp = s.dispatch(ctx, &req)
+		// Cancel upstream work when the client disconnects or the
+		// server shuts down, whichever comes first.
+		dctx, cancel := context.WithCancel(ctx)
+		stop := context.AfterFunc(r.Context(), cancel)
+		var ok bool
+		resp, ok = s.dispatchBounded(dctx, &req)
+		stop()
+		cancel()
+		if !ok {
+			http.Error(w, "too many concurrent requests", http.StatusTooManyRequests)
+			return
+		}
 	}
 	resp.JSONRPC = "2.0"
 	resp.ID = req.ID
@@ -314,9 +406,11 @@ func (s *Server) handleStreamablePost(ctx context.Context, w http.ResponseWriter
 
 // session represents an active SSE client connection.
 type session struct {
-	id   string
-	ch   chan []byte
-	done chan struct{}
+	id     string
+	ch     chan []byte
+	done   chan struct{}
+	ctx    context.Context // cancelled when the session ends
+	cancel context.CancelFunc
 }
 
 // sessionMap manages active SSE sessions thread-safely.
@@ -325,22 +419,28 @@ type sessionMap struct {
 	sessions map[string]*session
 }
 
-func (sm *sessionMap) create() *session {
+// create registers a new session, or returns ok=false when the
+// session cap is reached.
+func (sm *sessionMap) create() (sess *session, ok bool) {
 	var b [16]byte
 	_, _ = rand.Read(b[:])
 	id := fmt.Sprintf("%x", b)
-	sess := &session{
+	sess = &session{
 		id:   id,
 		ch:   make(chan []byte, 32),
 		done: make(chan struct{}),
 	}
+	sess.ctx, sess.cancel = context.WithCancel(context.Background())
 	sm.mu.Lock()
+	defer sm.mu.Unlock()
 	if sm.sessions == nil {
 		sm.sessions = make(map[string]*session)
 	}
+	if len(sm.sessions) >= maxSSESessions {
+		return nil, false
+	}
 	sm.sessions[id] = sess
-	sm.mu.Unlock()
-	return sess
+	return sess, true
 }
 
 func (sm *sessionMap) get(id string) *session {
@@ -353,6 +453,7 @@ func (sm *sessionMap) remove(sess *session) {
 	sm.mu.Lock()
 	delete(sm.sessions, sess.id)
 	sm.mu.Unlock()
+	sess.cancel()
 	close(sess.done)
 }
 
@@ -407,23 +508,29 @@ func (s *Server) NewHTTPHandler(ctx context.Context) http.Handler {
 
 func (s *Server) handleSSE(ctx context.Context, sessions *sessionMap) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !checkOrigin(w, r) {
+			return
+		}
 		flusher, ok := w.(http.Flusher)
 		if !ok {
 			http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 			return
 		}
 
-		sess := sessions.create()
-		s.logger.Info("mcp sse connected", "session", sess.id, "remote", r.RemoteAddr)
+		sess, ok := sessions.create()
+		if !ok {
+			http.Error(w, "too many sessions", http.StatusServiceUnavailable)
+			return
+		}
+		s.logger.Info("mcp sse connected", "session", sessionLogID(sess.id), "remote", r.RemoteAddr)
 		defer func() {
 			sessions.remove(sess)
-			s.logger.Info("mcp sse disconnected", "session", sess.id)
+			s.logger.Info("mcp sse disconnected", "session", sessionLogID(sess.id))
 		}()
 
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Connection", "keep-alive")
-		w.Header().Set("Access-Control-Allow-Origin", "*")
 
 		// Tell the client which URL to POST requests to.
 		fmt.Fprintf(w, "event: endpoint\ndata: /message?sessionId=%s\n\n", sess.id)
@@ -447,6 +554,9 @@ func (s *Server) handleSSE(ctx context.Context, sessions *sessionMap) http.Handl
 
 func (s *Server) handleMessage(ctx context.Context, sessions *sessionMap) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !checkOrigin(w, r) {
+			return
+		}
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
@@ -455,20 +565,19 @@ func (s *Server) handleMessage(ctx context.Context, sessions *sessionMap) http.H
 		sessionID := r.URL.Query().Get("sessionId")
 		sess := sessions.get(sessionID)
 		if sess == nil {
-			s.logger.Info("mcp unknown session", "session", sessionID)
+			s.logger.Info("mcp unknown session", "session", sessionLogID(sessionID))
 			http.Error(w, "session not found", http.StatusNotFound)
 			return
 		}
 
-		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		if err != nil {
-			http.Error(w, "read error", http.StatusBadRequest)
+		body, ok := readBody(w, r)
+		if !ok {
 			return
 		}
 
 		var req rpcRequest
 		if err := json.Unmarshal(body, &req); err != nil {
-			s.logger.Debug("mcp http parse error", "err", err, "session", sessionID)
+			s.logger.Debug("mcp http parse error", "err", err, "session", sessionLogID(sessionID))
 			resp := rpcResponse{
 				JSONRPC: "2.0",
 				ID:      json.RawMessage(`null`),
@@ -482,16 +591,26 @@ func (s *Server) handleMessage(ctx context.Context, sessions *sessionMap) http.H
 
 		// Notifications (no id) must not produce a response.
 		if len(req.ID) == 0 {
-			s.logger.Debug("mcp http notification", "method", req.Method, "session", sessionID)
+			s.logger.Debug("mcp http notification", "method", req.Method, "session", sessionLogID(sessionID))
 			w.WriteHeader(http.StatusAccepted)
 			return
 		}
 
-		s.logger.Debug("mcp http request", "method", req.Method, "session", sessionID)
+		s.logger.Debug("mcp http request", "method", req.Method, "session", sessionLogID(sessionID))
 
 		// Dispatch asynchronously so the POST returns immediately.
+		// The dispatch is cancelled when the SSE client disconnects
+		// (sess.done) or the server shuts down, and bounded by the
+		// concurrency semaphore.
 		go func() {
-			resp := s.dispatch(ctx, &req)
+			dctx, cancel := context.WithCancel(ctx)
+			stop := context.AfterFunc(sess.ctx, cancel)
+			defer stop()
+			defer cancel()
+			resp, ok := s.dispatchBounded(dctx, &req)
+			if !ok {
+				resp = rpcResponse{Error: &rpcError{Code: codeInvalidParams, Message: "too many concurrent requests; retry later"}}
+			}
 			resp.JSONRPC = "2.0"
 			resp.ID = req.ID
 			data, err := json.Marshal(resp)

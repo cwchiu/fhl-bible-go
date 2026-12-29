@@ -560,10 +560,12 @@ go build -o fhl-bible-go.exe .\cmd\fhl-bible-go
 | 旗標 | 預設值 | 環境變數 | 說明 |
 |---|---|---|---|
 | `--protocol` | `stdio` | `FHL_MCP_PROTOCOL` | 傳輸方式：`stdio`、`http` 或 `sse` |
-| `--host` | `0.0.0.0` | `FHL_MCP_HOST` | 監聽主機（僅 http/sse） |
+| `--host` | `127.0.0.1` | `FHL_MCP_HOST` | 監聽主機（僅 http/sse）；預設只綁 loopback，要對外公開須明示 `--host 0.0.0.0` |
 | `--port` | `10000` | `FHL_MCP_PORT` | 監聽連接埠（僅 http/sse） |
 | `--timeout` | `15s` | `FHL_MCP_TIMEOUT` | 每個請求的工具呼叫逾時 |
 | `--verbose` | `false` | `FHL_MCP_VERBOSE` | 除錯日誌（Info 等級永遠啟用） |
+
+> 安全邊界：HTTP/SSE 傳輸無內建認證，請只在受信任網路或反向代理（限流/認證）後公開。伺服器會拒絕非 loopback 的瀏覽器 `Origin`（DNS rebinding 防護），並限制請求大小、SSE session 數與併發工具呼叫。輸入上限：`limit` 0–500（0 = 全部）、`offset` ≤ 1,000,000、查詢字串 ≤ 512 bytes、註釋 source 限 7 個有效 ID（`commentary --list-sources`）。
 
 #### Streamable HTTP（`--protocol http`）
 
