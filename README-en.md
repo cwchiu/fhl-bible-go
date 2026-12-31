@@ -739,3 +739,11 @@ go test ./...
 go test -race ./...
 go build ./cmd/fhl-bible-go
 ```
+
+Invisible-Unicode scan (GlassWorm-class injection defense; single-file Python, stdlib only, zero dependencies):
+
+```powershell
+python scripts/scan_invisible_unicode.py .
+```
+
+HIGH findings (Variation Selectors Supplement U+E0100-E01EF, Tags U+E0000-E007F) fail by default (exit 1); MEDIUM findings (U+FE00-FE0D, bidi controls, zero-width characters, BOM not at file start) are report-only unless `--fail-on medium` is given. U+FE0E/U+FE0F and U+200C/U+200D are not flagged (normally required by emoji and several scripts).

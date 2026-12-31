@@ -741,3 +741,11 @@ go test ./...
 go test -race ./...
 go build ./cmd/fhl-bible-go
 ```
+
+不可見 Unicode 掃描（GlassWorm 類注入防禦，單檔 Python 標準函式庫、零依賴）：
+
+```powershell
+python scripts/scan_invisible_unicode.py .
+```
+
+HIGH（U+E0100–E01EF 變體選擇符補充、U+E0000–E007F Tags）預設即擋（exit 1）；MEDIUM（U+FE00–FE0D、bidi 控制字元、零寬字元、非檔首 BOM）預設只報告，加 `--fail-on medium` 一併擋。U+FE0E／FE0F 與 U+200C／200D 不抓（emoji 與多種文字正常需要）。
