@@ -747,4 +747,5 @@ python scripts/scan_invisible_unicode.py .
 ```
 
 HIGH findings (Variation Selectors Supplement U+E0100-E01EF, Tags U+E0000-E007F) fail by default (exit 1); MEDIUM findings (U+FE00-FE0D, bidi controls, zero-width characters, BOM not at file start) are report-only unless `--fail-on medium` is given. U+FE0E/U+FE0F and U+200C/U+200D are not flagged (normally required by emoji and several scripts).
+
 Fuzz targets (paging, MCP argument parsing, CLI parsing, upstream response validation) run their seed corpora under `go test`; short fuzzing example: `go test ./internal/output/ -run '^$' -fuzz FuzzPageBounds -fuzztime=30s`.
