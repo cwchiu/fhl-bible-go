@@ -90,3 +90,91 @@ func FuzzQPQueryValidate(f *testing.F) {
 		_ = q.Validate()
 	})
 }
+
+// FuzzValidateResponses feeds arbitrary JSON into every upstream response
+// type and its Validate*Response function (issue #57): malformed fields
+// must produce errors, never panics.
+func FuzzValidateResponses(f *testing.F) {
+	f.Add([]byte(`{"status":"success","record_count":0,"record":[]}`))
+	f.Add([]byte(`{"status":"success","record_count":1,"record":[{"id":1}]}`))
+	f.Add([]byte(`{"status":"Fail: record count > 500","record_count":4007}`))
+	f.Add([]byte(`null`))
+	f.Add([]byte(`{"record_count":-1,"record":null}`))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		var qsub QSubResponse
+		if json.Unmarshal(raw, &qsub) == nil {
+			_ = ValidateQSubResponse(qsub)
+		}
+		var sesub SESubResponse
+		if json.Unmarshal(raw, &sesub) == nil {
+			_ = ValidateSESubResponse(sesub, SESubQuery{Query: "x"})
+		}
+		var qaf QAFResponse
+		if json.Unmarshal(raw, &qaf) == nil {
+			_ = ValidateQAFResponse(qaf)
+		}
+		var seaf SEAFResponse
+		if json.Unmarshal(raw, &seaf) == nil {
+			_ = ValidateSEAFResponse(seaf, SEAFQuery{Query: "x"})
+		}
+		var sc SCResponse
+		if json.Unmarshal(raw, &sc) == nil {
+			_ = ValidateSCResponse(sc)
+		}
+		var valid SCValidBookResponse
+		if json.Unmarshal(raw, &valid) == nil {
+			_ = ValidateSCValidBookResponse(valid)
+		}
+		var qsb QSBResponse
+		if json.Unmarshal(raw, &qsb) == nil {
+			_ = ValidateQSBResponse(qsb)
+		}
+		var sd SDResponse
+		if json.Unmarshal(raw, &sd) == nil {
+			_ = ValidateSDResponse(sd, SDQuery{Testament: DictNT, SN: 26})
+		}
+		var se SEResponse
+		if json.Unmarshal(raw, &se) == nil {
+			_ = ValidateSEResponse(se, SEQuery{Query: "x"})
+		}
+		var sobj SObjResponse
+		if json.Unmarshal(raw, &sobj) == nil {
+			_ = ValidateSObjResponse(sobj)
+		}
+		var ssc SSCResponse
+		if json.Unmarshal(raw, &ssc) == nil {
+			_ = ValidateSSCResponse(ssc)
+		}
+		var st STResponse
+		if json.Unmarshal(raw, &st) == nil {
+			_ = ValidateSTResponse(st, false)
+			_ = ValidateSTResponse(st, true)
+		}
+		var qp QPResponse
+		if json.Unmarshal(raw, &qp) == nil {
+			_ = ValidateQPResponse(qp)
+		}
+	})
+}
+
+// FuzzFlexibleIntUnmarshal: sobj.php flexible integers accept numbers,
+// numeric strings, booleans, null; anything else must error, not panic.
+func FuzzFlexibleIntUnmarshal(f *testing.F) {
+	for _, s := range []string{`1`, `"1"`, `""`, `true`, `false`, `null`, `" 42 "`, `1.5`, `{}`, `"abc"`} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var n FlexibleInt
+		if err := json.Unmarshal(data, &n); err == nil {
+			// Accepted values must marshal back as a JSON number.
+			out, err := n.MarshalJSON()
+			if err != nil {
+				t.Fatalf("marshal accepted value %d: %v", int(n), err)
+			}
+			var back int
+			if err := json.Unmarshal(out, &back); err != nil || back != int(n) {
+				t.Fatalf("round-trip %d -> %s -> %d (%v)", int(n), out, back, err)
+			}
+		}
+	})
+}
