@@ -1,0 +1,40 @@
+{
+  "id": "S15",
+  "title": "measure 本機換算 upstream_calls=0",
+  "steps": [
+    {
+      "name": "measure-denarius",
+      "compare": "json",
+      "cli": [
+        "measure",
+        "--category",
+        "nt-money",
+        "--unit",
+        "denarius",
+        "--value",
+        "200",
+        "--output",
+        "json"
+      ],
+      "mcp": {
+        "tool": "measure",
+        "arguments": {
+          "category": "nt-money",
+          "unit": "denarius",
+          "value": 200
+        }
+      },
+      "fixtures": [],
+      "expect": {
+        "upstream_calls": 0,
+        "upstream_endpoints": [],
+        "assertions": [
+          {
+            "path": "$.conversions",
+            "op": "exists"
+          }
+        ]
+      }
+    }
+  ]
+}

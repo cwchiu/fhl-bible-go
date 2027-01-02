@@ -1,0 +1,18 @@
+{
+  "endpoint": "/json/st.php",
+  "captured": "2027-01-02",
+  "params": {
+    "keyword": "伯利恆",
+    "N": "2"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "success",
+    "N": 2,
+    "k": 0,
+    "keyword": "伯利恆",
+    "record_count": 0,
+    "record": []
+  }
+}

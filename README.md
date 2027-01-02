@@ -751,3 +751,5 @@ python scripts/scan_invisible_unicode.py .
 HIGH（U+E0100–E01EF 變體選擇符補充、U+E0000–E007F Tags）預設即擋（exit 1）；MEDIUM（U+FE00–FE0D、bidi 控制字元、零寬字元、非檔首 BOM）預設只報告，加 `--fail-on medium` 一併擋。U+FE0E／FE0F 與 U+200C／200D 不抓（emoji 與多種文字正常需要）。
 
 Fuzz targets（分頁、MCP 參數解析、CLI 解析、上游回應驗證）以種子語料隨 `go test` 執行；短時 fuzzing 範例：`go test ./internal/output/ -run '^$' -fuzz FuzzPageBounds -fuzztime=30s`。
+
+場景包行為一致性測試（issue #61）：`tests/scenario/<id>/scenario.json` 是唯一可信源，每個 step 同時跑 CLI 與 MCP 兩入口，上游以 `fixtures/*.json` stub（標 endpoint 與擷取日期、去敏、CI 不打真實上游），全欄位 canonical 比對並斷言上游呼叫帳本；刻意不對稱須登錄 `allow_diff`（path＋reason＋issue，缺理由 validate 失敗）。隨 `go test ./...` 執行，單跑：`go test ./tests/scenario/ -v`。新增場景：複製一個場景目錄、改 id/steps/fixtures、跑測試到綠燈；新增工具或參數同 PR 至少加一個場景。

@@ -1,0 +1,34 @@
+{
+  "id": "S01",
+  "title": "verse --ref 兩入口一致",
+  "steps": [
+    {
+      "name": "ref-john-3-16",
+      "compare": "text",
+      "cli": [
+        "verse",
+        "--ref",
+        "約 3:16"
+      ],
+      "mcp": {
+        "tool": "verse",
+        "arguments": {
+          "ref": "約 3:16"
+        }
+      },
+      "fixtures": [
+        "fixtures/qsb-john.json"
+      ],
+      "expect": {
+        "upstream_calls": 1,
+        "upstream_endpoints": [
+          "/json/qsb.php"
+        ],
+        "text_contains": [
+          "約 3:16",
+          "神愛世人"
+        ]
+      }
+    }
+  ]
+}

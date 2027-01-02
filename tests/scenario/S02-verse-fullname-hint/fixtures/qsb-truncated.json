@@ -1,0 +1,10 @@
+{
+  "endpoint": "/json/qsb.php",
+  "captured": "2027-01-02",
+  "params": {
+    "qstr": "約翰福音 3:16"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body_text": "{\n"
+}
