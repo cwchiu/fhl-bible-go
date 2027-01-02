@@ -20,6 +20,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Scan invisible Unicode
+        run: python3 scripts/scan_invisible_unicode.py .
+
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27"
@@ -35,6 +38,12 @@ jobs:
 
       - name: go test -race
         run: go test -race ./...
+
+      - name: Short fuzz
+        run: |
+          go test ./internal/output/ -run=NONE -fuzz=FuzzPageBounds -fuzztime=30s
+          go test ./internal/mcp/ -run=NONE -fuzz=FuzzToolArgsUnmarshal -fuzztime=30s
+          go test ./internal/fhl/ -run=NONE -fuzz=FuzzValidateResponses -fuzztime=30s
 
   build-windows-exe:
     name: Build Windows exe
