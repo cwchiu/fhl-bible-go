@@ -1,0 +1,25 @@
+{
+  "endpoint": "/json/st.php",
+  "captured": "2027-01-02",
+  "params": {
+    "keyword": "伯利恆",
+    "N": "4"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "success",
+    "N": 4,
+    "k": 0,
+    "keyword": "伯利恆",
+    "record_count": 1,
+    "record": [
+      {
+        "book": 3,
+        "id": "T0000755",
+        "topic": "伯利恆",
+        "text": " - 耶穌出生地 #太 2:1|"
+      }
+    ]
+  }
+}

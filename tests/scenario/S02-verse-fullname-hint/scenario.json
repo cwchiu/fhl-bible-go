@@ -1,0 +1,37 @@
+{
+  "id": "S02",
+  "title": "verse 中文全名 hint 兩入口一致",
+  "steps": [
+    {
+      "name": "ref-fullname",
+      "compare": "error",
+      "cli": [
+        "verse",
+        "--ref",
+        "約翰福音 3:16"
+      ],
+      "mcp": {
+        "tool": "verse",
+        "arguments": {
+          "ref": "約翰福音 3:16"
+        }
+      },
+      "fixtures": [
+        "fixtures/qsb-truncated.json"
+      ],
+      "expect": {
+        "upstream_calls": 1,
+        "upstream_endpoints": [
+          "/json/qsb.php"
+        ],
+        "error_contains": [
+          "could not parse reference",
+          "Chinese book abbreviation",
+          "約 3:16",
+          "John 3:16",
+          "約翰福音"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "id": "S07",
+  "title": "commentary 無效 source 不打上游",
+  "steps": [
+    {
+      "name": "commentary-source-5",
+      "compare": "error",
+      "cli": [
+        "commentary",
+        "--book",
+        "43",
+        "--chapter",
+        "3",
+        "--verse",
+        "16",
+        "--source",
+        "5"
+      ],
+      "mcp": {
+        "tool": "commentary",
+        "arguments": {
+          "book": 43,
+          "chapter": 3,
+          "verse": 16,
+          "sources": [
+            5
+          ]
+        }
+      },
+      "fixtures": [],
+      "expect": {
+        "upstream_calls": 0,
+        "upstream_endpoints": [],
+        "error_contains": [
+          "invalid commentary source ID 5",
+          "valid IDs"
+        ]
+      }
+    }
+  ]
+}

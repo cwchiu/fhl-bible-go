@@ -1,0 +1,24 @@
+{
+  "endpoint": "/json/qsb.php",
+  "captured": "2027-01-02",
+  "params": {
+    "qstr": "約 3:16",
+    "version": "nstrunv"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "success",
+    "record_count": 1,
+    "proc": 0,
+    "record": [
+      {
+        "chineses": "約",
+        "engs": "John",
+        "chap": 3,
+        "sec": 16,
+        "bible_text": "神愛世人，甚至將他的獨生子賜給他們"
+      }
+    ]
+  }
+}

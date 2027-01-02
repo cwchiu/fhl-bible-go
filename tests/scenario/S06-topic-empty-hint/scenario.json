@@ -1,0 +1,84 @@
+{
+  "id": "S06",
+  "title": "topic 空結果 hint",
+  "steps": [
+    {
+      "name": "topic-default-empty",
+      "compare": "json",
+      "cli": [
+        "topic",
+        "--query",
+        "伯利恆",
+        "--output",
+        "json"
+      ],
+      "mcp": {
+        "tool": "topic",
+        "arguments": {
+          "query": "伯利恆"
+        }
+      },
+      "fixtures": [
+        "fixtures/st-empty.json"
+      ],
+      "expect": {
+        "upstream_calls": 1,
+        "upstream_endpoints": [
+          "/json/st.php"
+        ],
+        "assertions": [
+          {
+            "path": "$.total",
+            "op": "eq",
+            "value": 0
+          },
+          {
+            "path": "$.hint",
+            "op": "contains",
+            "value": "all"
+          }
+        ]
+      }
+    },
+    {
+      "name": "topic-all-found",
+      "compare": "json",
+      "cli": [
+        "topic",
+        "--query",
+        "伯利恆",
+        "--book",
+        "all",
+        "--output",
+        "json"
+      ],
+      "mcp": {
+        "tool": "topic",
+        "arguments": {
+          "query": "伯利恆",
+          "book": "all"
+        }
+      },
+      "fixtures": [
+        "fixtures/st-bethlehem.json"
+      ],
+      "expect": {
+        "upstream_calls": 1,
+        "upstream_endpoints": [
+          "/json/st.php"
+        ],
+        "assertions": [
+          {
+            "path": "$.total",
+            "op": "gte",
+            "value": 1
+          },
+          {
+            "path": "$.hint",
+            "op": "absent"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "endpoint": "/json/se.php",
+  "captured": "2027-01-02",
+  "params": {
+    "q": "愛",
+    "limit": "2"
+  },
+  "status": 200,
+  "content_type": "application/json",
+  "body": {
+    "status": "success",
+    "orig": "0",
+    "key": "愛",
+    "record_count": 2,
+    "record": [
+      {
+        "id": 23210,
+        "chineses": "太",
+        "engs": "Matt",
+        "chap": 3,
+        "sec": 17,
+        "bible_text": "測試經文"
+      },
+      {
+        "id": 23211,
+        "chineses": "太",
+        "engs": "Matt",
+        "chap": 3,
+        "sec": 18,
+        "bible_text": "測試經文"
+      }
+    ]
+  }
+}
